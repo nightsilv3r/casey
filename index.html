@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Casey — Modular Hardware Design System</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 21.5L13 7.5L19 14.2L29 7.5L19.2 24.5L13.6 18.2L7.2 24.5Z' fill='%23f9dc4a' stroke='%2316141e' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Playfair+Display:wght@700;900&family=Press+Start+2P&family=Roboto+Flex:opsz,wght@8..144,400..800&family=Roboto+Mono:wght@400;500;600;700&family=Shrikhand&family=Space+Grotesk:wght@700&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..600,0..1,0&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://esm.sh/three@0.170.0",
+        "three/addons/": "https://esm.sh/three@0.170.0/examples/jsm/",
+        "three-mesh-bvh": "https://esm.sh/three-mesh-bvh@0.7.8?external=three",
+        "three-bvh-csg": "https://esm.sh/three-bvh-csg@0.0.17?external=three,three-mesh-bvh",
+        "jszip": "https://esm.sh/jszip@3.10.1"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- M3 Top App Bar -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="brand" id="btn-open-welcome" title="About Casey & Release Notes (README)">
+        <div class="brand-lockup">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M2.5 21.5L13 7L19 14L29.5 7L19.4 24.8L13.5 18.2L6.8 24.8Z" fill="#ecc726"/>
+            </svg>
+          </span>
+          <span class="brand-name">Casey</span>
+        </div>
+        <svg class="brand-swoosh" width="102" height="9" viewBox="0 0 102 9" fill="none" aria-hidden="true">
+          <path d="M1 7.6C28 2.0 66 1.0 100 3.0C72 3.8 34 5.3 3 8.5Z" fill="#ecc726"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="topbar-center">
+      <button class="btn btn-yellow-tonal" id="btn-new-project" title="Start a Fresh Blank Project">
+        <span class="ms">note_add</span>
+        New Project
+      </button>
+      <button class="btn btn-yellow-tonal" id="btn-demo-preset" title="Generate a New Randomized Hardware Design">
+        <span class="ms">casino</span>
+        Surprise Me
+      </button>
+      <span class="topbar-divider" aria-hidden="true"></span>
+      <button class="btn btn-yellow-tonal" id="btn-save-project" title="Save Current Project to Browser Storage">
+        <span class="ms">save</span>
+        Save
+      </button>
+      <button class="btn btn-yellow-tonal" id="btn-load-project" title="Load Saved Projects from Browser Storage">
+        <span class="ms">folder_open</span>
+        Load
+      </button>
+    </div>
+
+    <div class="topbar-right">
+      <button class="btn btn-fab-sm" id="btn-export-stl-zip" title="Export All Printable Parts as Flat .STL Files in a .ZIP">
+        <span class="ms">folder_zip</span>
+        Export Parts .ZIP
+      </button>
+    </div>
+  </header>
+
+  <!-- M3 Floating Island Workbench: Navigation Rail + Library Sheet + Detail Sheet + 3D Stage -->
+  <main class="workbench">
+    <!-- Far-Left M3 Navigation Rail -->
+    <nav class="m3-nav-rail" id="m3-nav-rail" aria-label="Component Categories"></nav>
+
+    <!-- Sheet 1: Visual Component Card Library -->
+    <aside class="m3-sheet panel-left">
+      <div class="sheet-header">
+        <div>
+          <h2 id="library-cat-title">All Elements</h2>
+          <p class="sheet-sub" id="library-cat-sub">Pick a base or component</p>
+        </div>
+        <span class="count-pill" id="library-count">0</span>
+      </div>
+
+      <div class="search-box">
+        <span class="ms">search</span>
+        <input type="text" id="library-search" placeholder="Search catalog..." />
+      </div>
+
+      <div class="card-catalog" id="library-accordion"></div>
+    </aside>
+
+    <!-- Draggable Resizer: Library <-> Detail -->
+    <div class="col-resizer" id="resizer-left" title="Drag to resize Library sheet"></div>
+
+    <!-- Sheet 2: Detail Configurator & Live 3D Preview -->
+    <section class="m3-sheet panel-center" id="panel-center">
+      <div class="sheet-header">
+        <div class="sheet-title-col">
+          <h2 id="config-title">Mechanical Key MX</h2>
+          <p class="sheet-sub" id="config-desc">Snap-in 14×14 mm Cherry MX socket</p>
+        </div>
+        <div class="panel-header-actions">
+          <button class="icon-btn" id="btn-close-detail" title="Close Detail Sheet">
+            <span class="ms">close</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Live 3D Mini-Viewport Card -->
+      <div class="preview-viewport-wrap">
+        <canvas id="preview-canvas"></canvas>
+        <div class="preview-overlay-top">
+          <span class="dim-badge" id="preview-dims">19.0 × 19.0 × 14.0 mm</span>
+          <button class="icon-btn" id="btn-preview-reset" title="Reset Preview Camera">
+            <span class="ms">restart_alt</span>
+          </button>
+        </div>
+        <div class="preview-overlay-bottom">
+          <span class="hint-text">Orbit · Scroll to zoom</span>
+        </div>
+      </div>
+
+      <!-- M3 Tab Bar: Configure | Code -->
+      <div class="m3-tabs" id="detail-tabs">
+        <button class="m3-tab active" data-tab="configure">
+          <span class="ms">tune</span>
+          Configure
+        </button>
+        <button class="m3-tab" data-tab="code">
+          <span class="ms">code</span>
+          Live Code
+        </button>
+      </div>
+
+      <!-- Tab 1: Configure -->
+      <div class="config-scroll" id="config-form">
+        <!-- Variants & Sub-parts -->
+        <div class="m3-card" id="variants-section">
+          <div class="section-title">Variants &amp; Options</div>
+          <div id="variants-container"></div>
+        </div>
+
+        <!-- Component-Specific Parameters -->
+        <div class="m3-card" id="params-section">
+          <div class="section-title">Dimensions &amp; Fit</div>
+          <div id="params-container"></div>
+        </div>
+
+        <!-- Placement & Filament -->
+        <div class="m3-card">
+          <div class="section-title">Placement &amp; Filament</div>
+          <div class="param-grid">
+            <label class="field">
+              <span>Rotation (°)</span>
+              <input type="number" id="param-rotation" value="0" step="15" min="-360" max="360" />
+            </label>
+            <label class="field">
+              <span>Tilt (°)</span>
+              <input type="number" id="param-tilt" value="0" step="5" min="-45" max="45" />
+            </label>
+            <label class="field">
+              <span>Z-Offset (mm)</span>
+              <input type="number" id="param-zoffset" value="0" step="0.5" min="-30" max="30" />
+            </label>
+            <label class="field">
+              <span>Skirt (mm)</span>
+              <input type="number" id="param-skirt" value="3.0" step="0.5" min="0" max="40" />
+            </label>
+          </div>
+          <div class="param-row" style="margin-top: 10px;">
+            <label>Body Filament</label>
+            <div class="color-slot-picker" id="config-color-slots"></div>
+          </div>
+          <div class="param-row hidden" id="cap-color-row" style="margin-top: 8px;">
+            <label>Cap / Knob Filament</label>
+            <div class="color-slot-picker" id="config-cap-color-slots"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Live Editable Code View -->
+      <div class="code-tab-pane hidden" id="code-section">
+        <div class="code-toolbar">
+          <span class="code-status-pill" id="code-status">Synced</span>
+          <div class="code-actions">
+            <button class="chip chip-primary" id="btn-code-run" title="Run edited code (⌘/Ctrl + Enter)">
+              <span class="ms">play_arrow</span> Run
+            </button>
+            <button class="chip" id="btn-code-reset" title="Restore default builder code">Reset</button>
+          </div>
+        </div>
+        <div class="code-body" id="code-body">
+          <textarea id="code-editor" class="code-editor" spellcheck="false"></textarea>
+          <div class="code-error hidden" id="code-error"></div>
+        </div>
+      </div>
+
+      <!-- M3 Extended FAB Action Footer -->
+      <div class="panel-footer">
+        <button class="btn btn-fab btn-block" id="btn-add-to-design">
+          <span class="ms">add</span>
+          Add to Design
+        </button>
+        <button class="btn btn-ghost btn-block hidden" id="btn-update-selected">
+          Done Editing (Deselect)
+        </button>
+      </div>
+    </section>
+
+    <!-- Draggable Resizer: Detail <-> 3D Stage -->
+    <div class="col-resizer" id="resizer-center" title="Drag to resize Detail sheet"></div>
+
+    <!-- Stage 3: M3 Rounded 3D Viewport Hero Container -->
+    <section class="m3-stage panel-right">
+      <div class="scene-viewport-wrap">
+        <canvas id="scene-canvas"></canvas>
+
+        <!-- Floating M3 Top Pill Toolbar inside the 3D Stage -->
+        <div class="floating-toolbar">
+          <div class="toolbar-group">
+            <button class="btn btn-tonal btn-xs hidden" id="btn-open-detail" title="Open Element Detail Sheet">
+              <span class="ms">dock_to_left</span> Details
+            </button>
+            <div class="segmented small" id="view-mode-selector" title="Switch between Design Mode and Print Bed View">
+              <button class="seg-btn active" data-view="design">Design</button>
+              <button class="seg-btn" data-view="export">Print Bed</button>
+            </div>
+          </div>
+
+          <div class="toolbar-group design-only">
+            <label class="token-pill toolbar-token-pill" title="Padding / spacing between grid elements (mm)">
+              <span>Padding</span>
+              <input type="number" id="token-gap" value="0.5" step="0.1" min="0" max="10" />
+              <span class="unit">mm</span>
+            </label>
+            <label class="token-pill toolbar-token-pill" title="Outer border margin around grid (mm)">
+              <span>Margin</span>
+              <input type="number" id="token-margin" value="4" step="0.5" min="0" max="30" />
+              <span class="unit">mm</span>
+            </label>
+            <div class="segmented small" id="snap-selector" title="Grid Snap Resolution">
+              <span class="seg-label">Grid</span>
+              <button class="seg-btn" data-snap="1">1</button>
+              <button class="seg-btn" data-snap="0.5">1/2</button>
+              <button class="seg-btn active" data-snap="0.25">1/4</button>
+              <button class="seg-btn" data-snap="0.125">1/8</button>
+            </div>
+          </div>
+
+          <!-- Export / Print Bed Controls -->
+          <div class="toolbar-group export-only hidden">
+            <span class="host-active-badge">256×256 mm Print Bed</span>
+            <label class="m3-switch-chip" title="Flip Top Shell 180°">
+              <input type="checkbox" id="print-flip-deckel" />
+              <span class="m3-track"><span class="m3-thumb"></span></span>
+              <span>Flip Top Shell</span>
+            </label>
+            <label class="m3-switch-chip" title="Flip Bottom Part 180°">
+              <input type="checkbox" id="print-flip-bottom" />
+              <span class="m3-track"><span class="m3-thumb"></span></span>
+              <span>Flip Bottom</span>
+            </label>
+          </div>
+
+          <div class="toolbar-group toolbar-right">
+            <div class="segmented small" id="render-mode-selector" title="Viewport Shading Mode (Wireframe · Simple · Studio)">
+              <button class="seg-btn" data-render="wireframe">Wire</button>
+              <button class="seg-btn active" data-render="simple">Simple</button>
+              <button class="seg-btn" data-render="studio">Studio</button>
+            </div>
+            <button class="icon-btn active" id="btn-toggle-grid" title="Toggle Snap Grid">
+              <span class="ms">grid_on</span>
+            </button>
+            <button class="icon-btn" id="btn-scene-reset" title="Frame All (Top View)">
+              <span class="ms">center_focus_strong</span>
+            </button>
+            <button class="icon-btn hidden" id="btn-open-scene-graph" title="Open Scene Graph">
+              <span class="ms">account_tree</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3D CAD ViewCube -->
+        <div class="viewcube-wrap" title="Click a face to snap camera view">
+          <canvas id="viewcube-canvas" width="92" height="92"></canvas>
+          <div class="viewcube-controls">
+            <button class="viewcube-iso-btn" id="btn-viewcube-rot-left" title="Rotate View 90° Left">
+              <span class="ms">rotate_left</span>
+            </button>
+            <button class="viewcube-iso-btn" id="btn-viewcube-iso" title="Isometric 3/4 View">ISO</button>
+            <button class="viewcube-iso-btn" id="btn-viewcube-rot-right" title="Rotate View 90° Right">
+              <span class="ms">rotate_right</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Placement Banner -->
+        <div class="placement-banner hidden" id="placement-banner">
+          <span class="ms">add_location_alt</span>
+          <span>Click surface to place <strong id="placement-name">Component</strong> (Esc to cancel)</span>
+          <button class="btn btn-xs btn-banner-cancel" id="btn-cancel-place">Cancel</button>
+        </div>
+
+        <!-- Status Pill -->
+        <div class="scene-status-bar">
+          <span id="status-message">Ready</span>
+          <span id="scene-stats">0 parts</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Draggable Resizer: 3D Stage <-> Scene Graph -->
+    <div class="col-resizer" id="resizer-right" title="Drag to resize Scene Graph sheet"></div>
+
+    <!-- Sheet 4: Independent M3 Standard Side Sheet (Scene Graph) -->
+    <aside class="m3-sheet scene-graph-sheet" id="panel-scene-graph">
+      <div class="drawer-header">
+        <span class="drawer-title"><span class="ms">account_tree</span> Scene</span>
+        <div class="drawer-header-right">
+          <label class="m3-filter-chip" title="Hide & exclude all caps, knobs & diffusers from scene & exports">
+            <input type="checkbox" id="toggle-hide-caps" />
+            <span class="ms chip-check">check</span>
+            <span>No Caps</span>
+          </label>
+          <span class="count-pill" id="scene-count">0</span>
+          <button class="icon-btn sheet-close-sm" id="btn-close-scene-graph" title="Collapse Scene Graph">
+            <span class="ms">close</span>
+          </button>
+        </div>
+      </div>
+      <div class="scene-filament-section">
+        <span class="scene-filament-label">Filaments</span>
+        <div class="filament-bar" id="filament-bar" title="AMS / Multi-Color Filament Slots"></div>
+      </div>
+      <div class="scene-list" id="scene-list"></div>
+      <div class="selected-actions hidden" id="selected-actions">
+        <div class="nudge-row">
+          <button class="icon-btn" data-nudge="x,-1" title="Move Left"><span class="ms">arrow_back</span></button>
+          <button class="icon-btn" data-nudge="x,1" title="Move Right"><span class="ms">arrow_forward</span></button>
+          <button class="icon-btn" data-nudge="y,-1" title="Move Up"><span class="ms">arrow_upward</span></button>
+          <button class="icon-btn" data-nudge="y,1" title="Move Down"><span class="ms">arrow_downward</span></button>
+          <button class="icon-btn" data-nudge="rot,90" title="Rotate 90°"><span class="ms">rotate_right</span></button>
+          <button class="icon-btn" id="btn-duplicate-selected" title="Duplicate"><span class="ms">content_copy</span></button>
+          <button class="icon-btn danger" id="btn-delete-selected" title="Delete (Del)"><span class="ms">delete</span></button>
+        </div>
+      </div>
+      <div class="scene-drawer-footer">
+        <button class="btn btn-ghost drawer-clear-btn drawer-footer-btn" id="btn-clear-scene" title="Clear All Components">
+          <span class="ms">delete_sweep</span>
+          Clear Scene
+        </button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- M3 Snackbar Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- M3 Confirm Dialog -->
+  <div class="modal-backdrop hidden" id="confirm-modal">
+    <div class="modal-card">
+      <div class="modal-icon"><span class="ms">warning</span></div>
+      <h3 id="confirm-title">Switch Host Base?</h3>
+      <p id="confirm-message">Switching the host shape will delete your current design. Continue?</p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="confirm-no">No, Keep Design</button>
+        <button class="btn btn-danger" id="confirm-yes">Yes, Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- M3 Welcome / Release Notes Dialog (renders README.md) -->
+  <div class="modal-backdrop hidden" id="welcome-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-modal-title">
+    <div class="modal-card welcome-modal-card">
+      <div class="welcome-modal-head">
+        <div class="welcome-brand-row">
+          <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path d="M2.5 21.5L13 7L19 14L29.5 7L19.4 24.8L13.5 18.2L6.8 24.8Z" fill="#f9dc4a"/>
+          </svg>
+          <h3 id="welcome-modal-title">Welcome to Casey</h3>
+          <span class="welcome-ver-pill" id="welcome-ver-pill">v1.0</span>
+        </div>
+        <button class="icon-btn" id="welcome-modal-close" title="Close">
+          <span class="ms">close</span>
+        </button>
+      </div>
+      <div class="welcome-md-body" id="welcome-md-body">Loading README.md…</div>
+      <div class="welcome-modal-footer">
+        <label class="m3-switch-chip" title="Hide this popup until the next version update">
+          <input type="checkbox" id="welcome-dont-show" />
+          <span class="m3-track"><span class="m3-thumb"></span></span>
+          <span>Don't show again for this version</span>
+        </label>
+        <button class="btn btn-fab-sm" id="welcome-modal-ok">Get Started</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- M3 Saved Projects Dialog (localStorage) -->
+  <div class="modal-backdrop hidden" id="projects-modal" role="dialog" aria-modal="true" aria-labelledby="projects-modal-title">
+    <div class="modal-card projects-modal-card">
+      <div class="projects-modal-head">
+        <div class="modal-icon export-name-icon"><span class="ms">folder_open</span></div>
+        <div class="export-progress-titles">
+          <h3 id="projects-modal-title">Saved Projects</h3>
+          <p>Stored locally in your browser</p>
+        </div>
+        <button class="icon-btn" id="projects-modal-close" title="Close">
+          <span class="ms">close</span>
+        </button>
+      </div>
+      <div class="saved-projects-list" id="saved-projects-list"></div>
+    </div>
+  </div>
+
+  <!-- M3 Export Project Name Dialog -->
+  <div class="modal-backdrop hidden" id="export-name-modal" role="dialog" aria-modal="true" aria-labelledby="export-name-title">
+    <div class="modal-card">
+      <div class="modal-icon export-name-icon"><span class="ms">folder_zip</span></div>
+      <h3 id="export-name-title">Export Parts .ZIP</h3>
+      <p>Enter a project name for your exported STL archive, or click OK to use the default.</p>
+      <div class="m3-text-field">
+        <input type="text" id="export-project-name" value="casey-design" placeholder="casey-design" autocomplete="off" />
+        <span class="m3-field-suffix">.zip</span>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="export-name-cancel">Cancel</button>
+        <button class="btn btn-fab-sm" id="export-name-ok">OK, Export</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- M3 Export Progress Dialog -->
+  <div class="modal-backdrop hidden" id="export-progress-modal" role="dialog" aria-modal="true" aria-labelledby="export-progress-title">
+    <div class="modal-card export-progress-card">
+      <div class="export-progress-head">
+        <div class="export-progress-icon" id="export-progress-icon">
+          <span class="ms">folder_zip</span>
+        </div>
+        <div class="export-progress-titles">
+          <h3 id="export-progress-title">Exporting Parts .ZIP</h3>
+          <p id="export-progress-step">Preparing build plate…</p>
+        </div>
+        <span class="export-progress-pct" id="export-progress-pct">0%</span>
+      </div>
+      <div class="m3-linear-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="export-progress-bar-wrap">
+        <div class="m3-linear-active" id="export-progress-fill" style="width: 0%"></div>
+        <div class="m3-linear-track"></div>
+        <span class="m3-linear-stop-dot"></span>
+      </div>
+      <div class="export-progress-detail" id="export-progress-detail">Manifold watertight STL pipeline</div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

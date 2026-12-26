@@ -1,0 +1,30 @@
+{
+  "host": {
+    "shapes": ["square", "circle", "cube", "sphere"],
+    "cols": { "min": 3, "max": 6 },
+    "rows": { "min": 2, "max": 4 },
+    "diameterU": { "min": 4, "max": 5 },
+    "boxMode": true,
+    "thicknessMm": 4.0,
+    "depthMm": { "min": 16, "max": 22 },
+    "wallMm": 2.4,
+    "cornerRadiusMm": { "min": 2.5, "max": 5.0 },
+    "connectorTypes": ["magnets", "screws"],
+    "magnetPresets": ["6x2", "6x3"]
+  },
+  "layout": {
+    "keycapStyles": ["dsa", "cherry", "dome"],
+    "knobStyles": ["knurled", "smooth"],
+    "includeEncoderChance": 0.9,
+    "maxEncoders": 2,
+    "includeScreenChance": 0.68,
+    "includeLedChance": 0.75,
+    "includeWideKeyChance": 0.45,
+    "tactileRowChance": 0.25,
+    "rearConnectors": {
+      "standards": ["usb_c", "micro"],
+      "borderWidthMm": { "min": 1.4, "max": 2.2 },
+      "cableBootClearance": true
+    }
+  }
+}

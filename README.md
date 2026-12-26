@@ -1,0 +1,231 @@
+# Casey (v1.0)
+
+> [!CAUTION]
+> Not all hardware elements and tolerances have been physically 3D-printed and fit-tested. Please double-check dimensions and run a quick test print for tight-fitting parts (switches, displays, MCU trays, magnets, and knobs).
+
+**A modular design system for 3D-printing custom cases around off-the-shelf standard hardware components — directly in your browser.**
+
+![Casey Workbench](./assets/casey-workbench.png)
+
+Instead of re-measuring calipers and rebuilding CAD cutouts from scratch every time you start a hardware project, **Casey** treats standard electronics and mechanical parts (Cherry MX switches, EC11 rotary encoders, slide potentiometers, OLED/TFT displays, Arduino/ESP32/Pico microcontrollers, USB ports, perfboards, magnets, and screws) like reusable components in a UI design system. Inspired by Figma (components, variants, tokens, auto-layout) and built with a **Material Design 3** workbench, you simply pick a parametric enclosure, snap standard components into place, and export watertight, flat-on-bed **`.stl` parts** in a single `.zip` ready for Bambu Studio, OrcaSlicer, or PrusaSlicer.
+
+No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **GitHub Pages**.
+
+---
+
+## Core Concepts
+
+- **Parametric `1U` Hardware Grid:** All hosts and snapping align to the mechanical keyboard standard **`1U = 19.05 mm`**, with live **Padding** (cell-to-cell spacing) and **Margin** (outer border) tokens.
+- **Core + Skirt Principle:** Precision mechanical CAD zones (`14.0 × 14.0 mm` Cherry MX snap-in sockets, `6 mm` D-shaft knob bores, USB port cutouts, magnet pockets, screw bosses, `2.54 mm` perfboard grids) **never scale or distort** when you resize the enclosure or adjust padding.
+- **Dual Add + Cut Architecture:** Components aren't just positive or negative — each part generates both its additive 3D body and its automatic `isHostCutout` boolean cavities, subtracted live from the Host via **Manifold-3D (WASM)** so every exported mesh is watertight.
+- **Design Mode vs. Print Bed View:** Design naturally in 3D on the assembled Top Shell & Bottom Tub, then switch to **Print Bed** (`256 × 256 mm`) where every printable body (Top Shell, Bottom Part, detached Keycaps & Knobs) is automatically laid flat at `Z = 0` with optional flip toggles.
+
+---
+
+## v1.0 Features
+
+### Parametric Enclosures (Hosts)
+- **4 Host Shapes:** **Square Box**, **Circle Box**, **Cube Host**, and **Sphere Dome** (with configurable `Bottom Cut %` from `0%` full sphere to `50%` half-sphere dome to `75%` low dome).
+- **Box Mode (Top Shell + Bottom Part):** Hollow printable enclosures with a **`High Walls On: Bottom Tub | Top Shell`** toggle.
+- **Auto-Scaling Closures:** Switch between **Snap Magnets** (`3×2`, `4×2`, `5×2`, `6×2` Gridfinity, `6×3`, `8×3`, `10×3 mm` with `+0.2 mm` FDM clearance), **Corner Screws** (`M2`, `M2.5`, `M3`, `M4` with bottom through-bores), or **Friction Alignment Lip**.
+- **Closed Assembly Preview:** Host previews show the complete mated Top + Bottom enclosure with live parametric grid overlay.
+
+### Datasheet-Accurate Hardware Library
+- **Inputs:**
+  - **Mechanical Key MX** — `14.0 × 14.0 mm` snap-in lip (`1.5 mm` thick) + `15.6 × 15.6 mm` underside clip relief, `1U–3U` widths, `DSA` / `Cherry` / `Dome` keycaps with real **`4.20 × 1.28 × 4.0 mm` Cherry MX `+` cross stem cavities**.
+  - **Rotary Encoder EC11** — `Ø7.2 mm` M7 bushing bore + `13 × 13 mm` underside body relief + knurled/smooth knobs with carved **`6 mm` D-Shaft** or **Round/T18** underside shaft bores.
+  - **Tactile Button 12×12** & **Linear Slide Potentiometer (Fader)**.
+- **Output (Displays & LEDs):**
+  - **TFT / LCD Display** — `2.8" ILI9341 Touch (ARCELI / MSP2807)`, `2.4" ILI9341`, `1.8" ST7735`, `1.28" Round IPS (GC9A01)`, and `16×2 Character LCD (HD44780)` with exact viewing window cutouts and 4× M3 mounting bores.
+  - **0.96" I2C OLED** (with 4× M2 bores) & **5mm LED Bezel + Diffuser Dome**.
+- **Electronics:**
+  - **MCU Tray** — 8 datasheet-accurate profiles (**Arduino Pro Micro / Nice!Nano**, **Seeed XIAO**, **ESP32-C3 SuperMini**, **Raspberry Pi Pico**, **Arduino / ELEGOO Nano**, **ESP32 DevKit V1 30-Pin**, **ESP32-S3-DevKitC-1**, **ELEGOO / Arduino Uno R3**) with **`Align USB with Case Wall`** snapping and **`Auto USB Cable Cutout in Wall`**.
+  - **Perfboard `2.54 mm` Grid** — toggle between **Stand on Feet** (elevated for solder clearance) and **Flush Bool Cutout**.
+- **Connectors, Sensors, Mounting & Layout:**
+  - Unified **USB Port** (`USB-C`, `Micro-USB`, `USB-A`, `USB-B`) with configurable outer border and internal MCU **Cable Boot Clearance**, plus **Cable Grommet**.
+  - **Ultrasonic HC-SR04** & **IR Sensor**.
+  - **Magnet Cutout (Bool)** (matching all 7 Host magnet sizes), **Screw Standoff**, **Cable Clip**, **Blank Modular Tile**, **Angled Tenting Wedge**.
+- **3D Icons, Emojis & Text (Etch or Extrude):**
+  - Search **382 Google Material Symbols** (or type any Material Symbol name), **208 keyword-searchable Emojis**, or custom **Text** across 6 Google Fonts (`Roboto Flex`, `Space Grotesk`, `Roboto Mono`, `Orbitron`, `Press Start 2P`, `Playfair Display`).
+  - Place as standalone embossed/etched decals on any case surface, **or etch/extrude directly onto Keycaps and Knobs** with individual filament color slots.
+
+### Workbench & Export
+
+![Casey Print Bed](./assets/casey-printbed.jpg)
+
+- **Interactive 3D Editor:** Click-and-drag placement across Top Shell, Side Walls, and Bottom Tub/Lid; surface-aligned **3D Move + Rotate Gizmo**; **26-zone CAD ViewCube** (faces, edges, corners + `⟲ ISO ⟳`); smooth screen-space **Panning** (Right-click / Shift+Drag / Middle-click); sub-grid snapping (`1`, `1/2`, `1/4`, `1/8`); and a **3-Stage Shading Toggle** (**Wire** · **Simple** · **Studio** 3-point lighting with soft shadows & reflections).
+- **M3 Expressive Scene Graph:** Independent resizable Standard Side Sheet with segmented expandable groups (**Top Shell**, **Bottom Part**, **Not Used**), drag-and-drop between folders or directly onto the 3D Host, drag-off-host to stash in **Not Used**, non-destructive Host switching, **No Caps** toggle, and per-part visibility.
+- **Live Code Tab:** Inspect and live-edit each component's Three.js geometry builder directly in the Detail Sheet.
+- **Project Tools:** **Surprise Me** generator (across all 4 Hosts, 7 device archetypes, and 6 Casey colorways), **New Project**, **Undo / Redo** (`⌘Z` / `⌘Y` / `⌘⇧Z`), **Save / Load** to browser `localStorage`, and **Export Parts .ZIP** with custom project naming and an M3 Linear Progress Indicator.
+
+---
+
+## Running Locally
+
+Because Casey uses native ES Modules and fetches JSON files from `library/`, serve the folder with any static HTTP server:
+
+```bash
+python3 -m http.server 8080
+```
+
+Then open **[http://localhost:8080](http://localhost:8080)**.
+
+To deploy on **GitHub Pages**, push this repository and enable Pages from the root branch — no build step required.
+
+---
+
+## Project Structure
+
+```text
+/
+├── index.html                  # Main 4-pane M3 workbench app & dialogs
+├── styles.css                  # Flat Dark Material Design 3 theme & Casey palette
+├── README.md
+├── js/
+│   ├── main.js                 # App bootstrap, event bus, undo/redo, storage, randomizer
+│   ├── state.js                # Central reactive state store & footprint helper
+│   ├── host-engine.js          # Parametric Square/Circle/Cube/Sphere builders, grids & snapping
+│   ├── csg-engine.js           # Manifold-3D (WASM) boolean engine with three-bvh-csg fallback
+│   ├── component-factory.js    # Component builder registry & live-code evaluator
+│   ├── scene-manager.js        # Main Three.js stage, gizmo, ViewCube, raycasting & drag/drop
+│   ├── preview-manager.js      # Detail Sheet live 3D mini-viewport
+│   ├── print-layout.js         # Automatic Z=0 Print Bed separation & packing
+│   ├── exporter.js             # Direct binary STL encoder & JSZip archive builder
+│   └── ui-manager.js           # M3 Nav Rail, Library, Configurator & Scene Graph UI
+└── library/
+    ├── manifest.json           # Component catalog (categories, variants, params, defaults)
+    ├── glyphs.json             # 382 Material Symbols & 208 keyword-searchable Emojis
+    ├── startup.json            # Random Design generator rules & bounds
+    ├── inputs/builders.js      # MX Key, Rotary Encoder, Tactile Button, Potentiometer
+    ├── sensors/builders.js     # HC-SR04 Ultrasonic, IR Sensor
+    ├── feedback/builders.js    # 0.96" OLED, TFT/LCD Displays, 5mm LED
+    ├── electronics/builders.js # Perfboard, MCU Trays (MCU_PROFILES)
+    ├── connectors/builders.js  # Unified USB Port, Cable Grommet
+    ├── mounting/builders.js    # Magnet Cutout (Bool), Screw Standoff, Cable Clip
+    └── layout/builders.js      # Icon/Emoji/Text tracer & decal, Blank Tile, Wedge
+```
+
+---
+
+## How to Add New Entries
+
+### 1. Add a New Component to the Library
+
+Adding a new parametric hardware component takes **4 small steps**:
+
+#### Step 1 — Define the entry in `library/manifest.json`
+Add an object to the `"components"` array in `library/manifest.json`:
+
+```json
+{
+  "id": "toggle_switch",
+  "category": "inputs",
+  "name": "Toggle Switch (6 mm)",
+  "description": "Mini SPDT toggle switch mount with 6.2 mm panel bore.",
+  "footprint": [1, 1],
+  "defaultMode": "positive",
+  "defaultColorSlot": 1,
+  "hasCapColor": true,
+  "defaultCapColorSlot": 3,
+  "variants": [
+    {
+      "id": "guard",
+      "label": "Safety Guard Flip Cover",
+      "type": "checkbox",
+      "default": false
+    }
+  ],
+  "params": [
+    { "id": "boreDia", "label": "Bore Dia (mm)", "type": "number", "default": 6.2, "min": 4, "max": 12, "step": 0.2 }
+  ]
+}
+```
+
+Supported `category` IDs: `inputs`, `sensors`, `feedback` *(Output)*, `electronics`, `connectors`, `mounting`, `layout`.
+Supported variant types: `"select"` (dropdown), `"checkbox"` (renders as an M3 pill switch), and `"hidden"`.
+
+#### Step 2 — Write the 3D Geometry Builder
+Add a builder function in `library/<category>/builders.js` (e.g. `library/inputs/builders.js`):
+
+```js
+export function buildToggleSwitch(cfg, tokens = {}) {
+  const r = (cfg.params.boreDia ?? 6.2) / 2;
+  const skirtDepth = Math.max(0.5, cfg.skirtDepth ?? 3.0);
+  const cutDepth = Math.max(tokens.hostThickness ?? 6, skirtDepth) + 3.0;
+
+  return [
+    // Additive bezel ring (printed fused to the Host)
+    {
+      geometry: makeRing(r + 3.0, r, 2.0 + skirtDepth, -skirtDepth),
+      colorSlot: cfg.colorSlot,
+      role: 'core',
+    },
+    // Automatic boolean cutout punched straight through the Host
+    {
+      geometry: makeCylinder(r, r, cutDepth + 1.5, 24, 0, -cutDepth, 0),
+      isHostCutout: true,
+      role: 'cutout',
+    },
+  ];
+}
+```
+
+**Part object flags:**
+- `role: 'core'` — stays fused to the Top Shell / Bottom Part on the Print Bed.
+- `role: 'cap'` — automatically detached and laid flat at `Z = 0` on the Print Bed (and hidden by **No Caps**).
+- `isHostCutout: true` — subtracted from the Host via Manifold-3D CSG (never rendered as a solid).
+- `previewOnly: true` — shown in Design Mode for visual context/selection, excluded from Print Bed & STL exports.
+
+#### Step 3 — Register the Builder in `js/component-factory.js`
+Import your builder and add it to the `BUILDERS` map:
+
+```js
+import { buildToggleSwitch } from '../library/inputs/builders.js';
+
+const BUILDERS = {
+  // ...
+  toggle_switch: buildToggleSwitch,
+};
+```
+
+#### Step 4 — Assign a Material Icon in `js/ui-manager.js`
+Add an entry to `COMP_ICONS` at the top of `js/ui-manager.js` (any [Material Symbols Rounded](https://fonts.google.com/icons) name):
+
+```js
+const COMP_ICONS = {
+  // ...
+  toggle_switch: 'toggle_on',
+};
+```
+
+*(Optional: if your component has dynamic multi-U dimensions like a wide key or display, add its footprint calculation in `getComponentFootprint()` in `js/state.js`.)*
+
+---
+
+### 2. Add a New MCU Board Profile
+1. Add its PCB envelope (`+0.4 mm` clearance) and USB port specs to `MCU_PROFILES` in `library/electronics/builders.js`.
+2. Add the matching option to `mcu_mount`'s `board` variant in `library/manifest.json`.
+
+Wall alignment and automatic wall USB cutouts will pick up the new board automatically.
+
+---
+
+### 3. Add More Material Icons or Searchable Emojis
+Edit `library/glyphs.json`:
+- Append any Google Material Symbol ligature name to `"material"`.
+- Append `["🔥", "fire flame hot"]` entries to `"emojis"` with space-separated search keywords.
+
+---
+
+## Tech Stack
+
+- **[Three.js](https://threejs.org/)** (`r170`, `OrbitControls`)
+- **[manifold-3d](https://github.com/elalish/manifold)** (`v3.0.0` WASM) + **`three-bvh-csg`** fallback
+- **[JSZip](https://stuk.github.io/jszip/)** (client-side `.zip` packaging)
+- **Material Design 3** design tokens, **Roboto Flex**, **Roboto Mono**, **Shrikhand**, and **Material Symbols Rounded**
+
+---
+
+## Support
+
+If Casey saved you time or sparked an idea, you can **[Buy me a coffee](https://buymeacoffee.com/steffenmitschelen)** to help fuel late-night prototypes, filament spools, and more open releases. ☕️

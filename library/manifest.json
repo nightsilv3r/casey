@@ -1,0 +1,544 @@
+{
+  "version": "1.0.0",
+  "categories": [
+    { "id": "inputs", "name": "Inputs", "icon": "⌨" },
+    { "id": "sensors", "name": "Sensors", "icon": "◎" },
+    { "id": "feedback", "name": "Output", "icon": "✦" },
+    { "id": "electronics", "name": "Electronics", "icon": "▦" },
+    { "id": "connectors", "name": "Connectors", "icon": "⏚" },
+    { "id": "mounting", "name": "Halterung", "icon": "⊕" },
+    { "id": "layout", "name": "Layout", "icon": "⊞" }
+  ],
+  "components": [
+    {
+      "id": "mx_key",
+      "category": "inputs",
+      "name": "Mechanical Key MX",
+      "description": "Snap-in 14×14 mm Cherry MX socket with exact 1.5 mm retention lip + 15.6 mm underside clip relief.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "hasCapColor": true,
+      "defaultCapColorSlot": 2,
+      "variants": [
+        {
+          "id": "keycap",
+          "label": "Keycap Variant",
+          "type": "select",
+          "default": "dsa",
+          "options": [
+            { "value": "dsa", "label": "DSA Profile" },
+            { "value": "cherry", "label": "Cherry Profile" },
+            { "value": "dome", "label": "Dome Cap" },
+            { "value": "none", "label": "Socket Only (No Cap)" }
+          ]
+        },
+        {
+          "id": "previewOnlyCap",
+          "label": "Keycap Preview-Only (exclude from export)",
+          "type": "checkbox",
+          "default": false
+        },
+        { "id": "capIconKind", "label": "Keycap Icon", "type": "hidden", "default": "none" },
+        { "id": "capIconValue", "label": "Keycap Icon Value", "type": "hidden", "default": "bolt" },
+        { "id": "capIconStyle", "label": "Keycap Icon Style", "type": "hidden", "default": "etch" },
+        { "id": "capIconColorSlot", "label": "Keycap Icon Color", "type": "hidden", "default": 1 },
+        { "id": "capIconFont", "label": "Keycap Font", "type": "hidden", "default": "Roboto Flex" }
+      ],
+      "params": [
+        { "id": "keyUnitsX", "label": "Key Width (U)", "type": "number", "default": 1, "min": 1, "max": 3, "step": 0.25 },
+        { "id": "bezelHeight", "label": "Top Rim Height (mm)", "type": "number", "default": 0.6, "min": 0, "max": 4, "step": 0.2 }
+      ]
+    },
+    {
+      "id": "rotary_encoder",
+      "category": "inputs",
+      "name": "Rotary Encoder EC11",
+      "description": "Fixed 7 mm shaft bushing & anti-rotation tab with optional knurled or smooth knob.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "hasCapColor": true,
+      "defaultCapColorSlot": 3,
+      "variants": [
+        {
+          "id": "knob",
+          "label": "Knob Style",
+          "type": "select",
+          "default": "knurled",
+          "options": [
+            { "value": "knurled", "label": "Knurled Cylinder" },
+            { "value": "smooth", "label": "Smooth Tapered" },
+            { "value": "none", "label": "Mount Only" }
+          ]
+        },
+        {
+          "id": "shaftType",
+          "label": "Knob Shaft Bore",
+          "type": "select",
+          "default": "d_shaft",
+          "options": [
+            { "value": "d_shaft", "label": "6 mm D-Shaft (EC11 / Poti Std)" },
+            { "value": "round_6mm", "label": "6 mm Knurled / Round (T18)" }
+          ]
+        },
+        {
+          "id": "previewOnlyKnob",
+          "label": "Knob Preview-Only",
+          "type": "checkbox",
+          "default": false
+        },
+        { "id": "capIconKind", "label": "Knob Icon", "type": "hidden", "default": "none" },
+        { "id": "capIconValue", "label": "Knob Icon Value", "type": "hidden", "default": "volume_up" },
+        { "id": "capIconStyle", "label": "Knob Icon Style", "type": "hidden", "default": "etch" },
+        { "id": "capIconColorSlot", "label": "Knob Icon Color", "type": "hidden", "default": 1 },
+        { "id": "capIconFont", "label": "Knob Font", "type": "hidden", "default": "Roboto Flex" }
+      ],
+      "params": [
+        { "id": "knobDiameter", "label": "Knob Diameter (mm)", "type": "number", "default": 15, "min": 10, "max": 32, "step": 1 },
+        { "id": "knobHeight", "label": "Knob Height (mm)", "type": "number", "default": 14, "min": 8, "max": 28, "step": 1 }
+      ]
+    },
+    {
+      "id": "tactile_button",
+      "category": "inputs",
+      "name": "Tactile Button 12×12",
+      "description": "Fixed 12×12 mm tactile switch housing with round or square actuator cap.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "hasCapColor": true,
+      "defaultCapColorSlot": 2,
+      "variants": [
+        {
+          "id": "capShape",
+          "label": "Cap Shape",
+          "type": "select",
+          "default": "round",
+          "options": [
+            { "value": "round", "label": "Round Plunger" },
+            { "value": "square", "label": "Square Plunger" },
+            { "value": "none", "label": "Housing Only" }
+          ]
+        }
+      ],
+      "params": [
+        { "id": "capHeight", "label": "Cap Height (mm)", "type": "number", "default": 6, "min": 2, "max": 16, "step": 0.5 }
+      ]
+    },
+    {
+      "id": "potentiometer",
+      "category": "inputs",
+      "name": "Slide Potentiometer",
+      "description": "Linear fader track with fixed travel slot and optional fader cap.",
+      "footprint": [1, 3],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "hasCapColor": true,
+      "defaultCapColorSlot": 3,
+      "variants": [
+        {
+          "id": "faderCap",
+          "label": "Fader Cap",
+          "type": "select",
+          "default": "concave",
+          "options": [
+            { "value": "concave", "label": "Concave Studio Cap" },
+            { "value": "none", "label": "Slot Plate Only" }
+          ]
+        }
+      ],
+      "params": [
+        { "id": "travelMm", "label": "Travel Length (mm)", "type": "number", "default": 45, "min": 20, "max": 60, "step": 5 }
+      ]
+    },
+    {
+      "id": "ultrasonic_hcsr04",
+      "category": "sensors",
+      "name": "Ultrasonic HC-SR04",
+      "description": "Fixed dual 16 mm transducer bezels at 26 mm center spacing.",
+      "footprint": [2.5, 1.2],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "variants": [],
+      "params": [
+        { "id": "bezelHeight", "label": "Bezel Collar (mm)", "type": "number", "default": 5, "min": 2, "max": 14, "step": 0.5 },
+        { "id": "clearance", "label": "Ring Clearance (mm)", "type": "number", "default": 0.25, "min": 0, "max": 0.8, "step": 0.05 }
+      ]
+    },
+    {
+      "id": "ir_sensor",
+      "category": "sensors",
+      "name": "IR / Light Sensor Mount",
+      "description": "Recessed optical sensor shroud with 5 mm photodiode aperture.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "variants": [],
+      "params": [
+        { "id": "apertureDia", "label": "Aperture Dia (mm)", "type": "number", "default": 5.2, "min": 3, "max": 12, "step": 0.2 },
+        { "id": "shroudHeight", "label": "Shroud Height (mm)", "type": "number", "default": 6, "min": 1, "max": 15, "step": 0.5 }
+      ]
+    },
+    {
+      "id": "oled_096",
+      "category": "feedback",
+      "name": "0.96\" OLED Display",
+      "description": "Fixed 27.3×27.8 mm I2C OLED bezel with 4× M2 corner bosses and viewing window.",
+      "footprint": [2, 2],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "variants": [
+        {
+          "id": "showScreen",
+          "label": "Preview Screen Glass (preview-only)",
+          "type": "checkbox",
+          "default": true
+        }
+      ],
+      "params": [
+        { "id": "bezelHeight", "label": "Bezel Height (mm)", "type": "number", "default": 4.5, "min": 2, "max": 10, "step": 0.5 }
+      ]
+    },
+    {
+      "id": "tft_display",
+      "category": "feedback",
+      "name": "TFT / LCD Display (2.8\" / 2.4\" / 1.8\" / Round)",
+      "description": "Datasheet-accurate bezel, active touch window cutout & underside M3 bosses for ILI9341, ST7735, GC9A01 & 16×2 LCD.",
+      "footprint": [4, 3],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "variants": [
+        {
+          "id": "model",
+          "label": "Display Module",
+          "type": "select",
+          "default": "ili9341_28",
+          "options": [
+            { "value": "ili9341_28", "label": "2.8\" TFT Touch (ILI9341 / ARCELI · 320×240)" },
+            { "value": "ili9341_24", "label": "2.4\" TFT Touch (ILI9341 · 320×240)" },
+            { "value": "st7735_18", "label": "1.8\" TFT SPI (ST7735 · 160×128)" },
+            { "value": "gc9a01_128", "label": "1.28\" Round IPS (GC9A01 · 240×240)" },
+            { "value": "lcd_1602", "label": "16×2 Character LCD (HD44780 / ELEGOO)" }
+          ]
+        },
+        {
+          "id": "showScreen",
+          "label": "Show Preview Screen Glass",
+          "type": "checkbox",
+          "default": true
+        }
+      ],
+      "params": [
+        { "id": "bezelHeight", "label": "Bezel Height (mm)", "type": "number", "default": 2.2, "min": 0.5, "max": 8, "step": 0.2 },
+        { "id": "borderWidth", "label": "Bezel Rim (mm)", "type": "number", "default": 2.4, "min": 1.2, "max": 8, "step": 0.2 }
+      ]
+    },
+    {
+      "id": "led_bezel",
+      "category": "feedback",
+      "name": "5mm LED Bezel",
+      "description": "Snap-in 5 mm LED collar with optional diffuser dome.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "hasCapColor": true,
+      "defaultCapColorSlot": 4,
+      "variants": [
+        {
+          "id": "diffuser",
+          "label": "Diffuser",
+          "type": "select",
+          "default": "dome",
+          "options": [
+            { "value": "dome", "label": "Diffuser Dome" },
+            { "value": "none", "label": "Collar Only" }
+          ]
+        }
+      ],
+      "params": [
+        { "id": "ledDia", "label": "LED Diameter (mm)", "type": "number", "default": 5.2, "min": 3, "max": 10, "step": 0.2 }
+      ]
+    },
+    {
+      "id": "perfboard",
+      "category": "electronics",
+      "name": "Perfboard 2.54mm Grid",
+      "description": "Parametric solder-pin / standoff matrix — stand on feet above the floor or flush-cut through a plate.",
+      "footprint": [2, 2],
+      "defaultMode": "positive",
+      "defaultColorSlot": 4,
+      "variants": [
+        {
+          "id": "flushBool",
+          "label": "Flush Bool Cutout (off = Stand on Feet)",
+          "type": "checkbox",
+          "default": false
+        }
+      ],
+      "params": [
+        { "id": "cols", "label": "Grid Cols", "type": "number", "default": 8, "min": 2, "max": 20, "step": 1 },
+        { "id": "rows", "label": "Grid Rows", "type": "number", "default": 6, "min": 2, "max": 20, "step": 1 },
+        { "id": "pitchMm", "label": "Pitch (mm)", "type": "number", "default": 2.54, "min": 1.27, "max": 5.08, "step": 0.01 },
+        { "id": "holeDia", "label": "Hole Dia (mm)", "type": "number", "default": 1.2, "min": 0.6, "max": 3.0, "step": 0.1 },
+        { "id": "thicknessMm", "label": "Board Thick (mm)", "type": "number", "default": 2.0, "min": 1.0, "max": 6.0, "step": 0.2 },
+        { "id": "standoffHeight", "label": "Feet Height (mm)", "type": "number", "default": 3.5, "min": 0.5, "max": 15.0, "step": 0.5 }
+      ]
+    },
+    {
+      "id": "mcu_mount",
+      "category": "electronics",
+      "name": "MCU Tray (Pro Micro / ESP32 / Uno)",
+      "description": "Snap-fit cradle with datasheet-accurate USB wall alignment & automatic case wall USB cutout.",
+      "footprint": [1.5, 3],
+      "defaultMode": "positive",
+      "defaultColorSlot": 4,
+      "variants": [
+        {
+          "id": "board",
+          "label": "Board Profile",
+          "type": "select",
+          "default": "pro_micro",
+          "options": [
+            { "value": "pro_micro", "label": "Arduino Pro Micro / Nice!Nano (18×33 mm)" },
+            { "value": "xiao", "label": "Seeed Studio XIAO (18×21 mm · USB-C)" },
+            { "value": "esp32_c3_mini", "label": "ESP32-C3 SuperMini (18×22.5 mm · USB-C)" },
+            { "value": "pico", "label": "Raspberry Pi Pico / W (21×51 mm)" },
+            { "value": "nano", "label": "Arduino / ELEGOO Nano (18×45 mm)" },
+            { "value": "esp32", "label": "ESP32 DevKit V1 / ELEGOO 30-Pin (28.5×51 mm)" },
+            { "value": "esp32_s3", "label": "ESP32-S3-DevKitC-1 (25.4×63 mm · Dual USB-C)" },
+            { "value": "uno_r3", "label": "ELEGOO / Arduino Uno R3 (53×69 mm · USB-B)" }
+          ]
+        },
+        {
+          "id": "alignWithWall",
+          "label": "Align USB with Case Wall (vs Free Placement)",
+          "type": "checkbox",
+          "default": true
+        },
+        {
+          "id": "autoUsbCutout",
+          "label": "Auto USB Cable Cutout in Wall",
+          "type": "checkbox",
+          "default": true
+        }
+      ],
+      "params": [
+        { "id": "standoffHeight", "label": "Standoff Height (mm)", "type": "number", "default": 4.0, "min": 1.5, "max": 12, "step": 0.5 }
+      ]
+    },
+    {
+      "id": "usb_port",
+      "category": "connectors",
+      "name": "USB Port",
+      "description": "Unified USB-C, Micro-USB, USB-A & USB-B opening (auto-cut through host) with configurable outer bezel & internal MCU cable boot clearance.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 3,
+      "variants": [
+        {
+          "id": "standard",
+          "label": "Port Standard",
+          "type": "select",
+          "default": "usb_c",
+          "options": [
+            { "value": "usb_c", "label": "USB-C (9.4×3.6 mm)" },
+            { "value": "micro", "label": "Micro-USB (8.2×3.2 mm)" },
+            { "value": "usb_a", "label": "USB-A (14.5×6.8 mm)" },
+            { "value": "usb_b", "label": "USB-B (12.2×11.0 mm)" }
+          ]
+        },
+        {
+          "id": "cableBootClearance",
+          "label": "Cable Boot Clearance (Internal Arduino/MCU)",
+          "type": "checkbox",
+          "default": true
+        }
+      ],
+      "params": [
+        { "id": "borderWidth", "label": "Outer Border (mm)", "type": "number", "default": 1.8, "min": 0, "max": 6, "step": 0.2 },
+        { "id": "bezelHeight", "label": "Bezel Height (mm)", "type": "number", "default": 2.0, "min": 0.5, "max": 8, "step": 0.5 },
+        { "id": "cutDepth", "label": "Cut Depth (mm)", "type": "number", "default": 12, "min": 4, "max": 30, "step": 1 }
+      ]
+    },
+    {
+      "id": "cable_grommet",
+      "category": "connectors",
+      "name": "Cable Pass-Through Grommet",
+      "description": "Rounded cable routing opening (auto-cut through host) with configurable strain-relief border.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "variants": [],
+      "params": [
+        { "id": "slotWidth", "label": "Slot Width (mm)", "type": "number", "default": 6.0, "min": 3, "max": 20, "step": 0.5 },
+        { "id": "slotLength", "label": "Slot Length (mm)", "type": "number", "default": 12.0, "min": 4, "max": 40, "step": 1 },
+        { "id": "borderWidth", "label": "Outer Border (mm)", "type": "number", "default": 2.2, "min": 0, "max": 6, "step": 0.2 },
+        { "id": "bezelHeight", "label": "Collar Height (mm)", "type": "number", "default": 3.0, "min": 0.5, "max": 10, "step": 0.5 },
+        { "id": "cutDepth", "label": "Cut Depth (mm)", "type": "number", "default": 12, "min": 4, "max": 30, "step": 1 }
+      ]
+    },
+    {
+      "id": "magnet_pocket",
+      "category": "mounting",
+      "name": "Magnet Cutout (Bool)",
+      "description": "Flush cylindrical Neodymium magnet cutout carved directly into the host surface (+0.2 mm FDM clearance).",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 3,
+      "mirrorInBottomPlate": false,
+      "variants": [
+        {
+          "id": "preset",
+          "label": "Magnet Size",
+          "type": "select",
+          "default": "6x3",
+          "options": [
+            { "value": "3x2", "label": "3×2 mm (Micro)" },
+            { "value": "4x2", "label": "4×2 mm (Mini)" },
+            { "value": "5x2", "label": "5×2 mm (Compact)" },
+            { "value": "6x2", "label": "6×2 mm (Gridfinity Std)" },
+            { "value": "6x3", "label": "6×3 mm (Enclosure Std)" },
+            { "value": "8x3", "label": "8×3 mm (Heavy Duty)" },
+            { "value": "10x3", "label": "10×3 mm (Large)" },
+            { "value": "custom", "label": "Custom Dimensions" }
+          ]
+        },
+        {
+          "id": "flushBool",
+          "label": "Flush Bool Cutout (Recessed into Host)",
+          "type": "checkbox",
+          "default": true
+        }
+      ],
+      "params": [
+        { "id": "magnetDia", "label": "Custom Dia (mm)", "type": "number", "default": 6.0, "min": 2, "max": 15, "step": 0.5 },
+        { "id": "magnetHeight", "label": "Custom Height (mm)", "type": "number", "default": 3.0, "min": 1, "max": 8, "step": 0.5 },
+        { "id": "wallThickness", "label": "Raised Boss Wall (mm)", "type": "number", "default": 1.6, "min": 1.0, "max": 4.0, "step": 0.2 }
+      ]
+    },
+    {
+      "id": "screw_standoff",
+      "category": "mounting",
+      "name": "Screw Standoff (M2/M2.5/M3)",
+      "description": "Fixed heat-set / self-tapping screw dome that never distorts when skirt depth changes.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "variants": [
+        {
+          "id": "thread",
+          "label": "Screw Size",
+          "type": "select",
+          "default": "m3",
+          "options": [
+            { "value": "m2", "label": "M2 (Ø2.2 mm bore)" },
+            { "value": "m25", "label": "M2.5 (Ø2.7 mm bore)" },
+            { "value": "m3", "label": "M3 (Ø3.2 mm bore)" }
+          ]
+        }
+      ],
+      "params": [
+        { "id": "bossHeight", "label": "Standoff Height (mm)", "type": "number", "default": 8, "min": 3, "max": 30, "step": 1 }
+      ]
+    },
+    {
+      "id": "cable_clip",
+      "category": "mounting",
+      "name": "Cable Tie / Retention Clip",
+      "description": "Low-profile snap clip and zip-tie anchor for internal wire management.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "variants": [],
+      "params": [
+        { "id": "cableDia", "label": "Cable Dia (mm)", "type": "number", "default": 4.5, "min": 2, "max": 12, "step": 0.5 }
+      ]
+    },
+    {
+      "id": "icon_decal",
+      "category": "layout",
+      "name": "Icon / Emoji / Text (Etch or Extrude)",
+      "description": "Search any Google Material Symbol, pick an Emoji, or type custom Text — raise as 3D relief or etch into the case.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 3,
+      "variants": [
+        {
+          "id": "iconKind",
+          "label": "Source",
+          "type": "select",
+          "default": "material",
+          "options": [
+            { "value": "material", "label": "Material Icon" },
+            { "value": "emoji", "label": "Emoji" },
+            { "value": "text", "label": "Text" }
+          ]
+        },
+        {
+          "id": "iconName",
+          "label": "Material Icon",
+          "type": "hidden",
+          "default": "bolt"
+        },
+        {
+          "id": "emojiValue",
+          "label": "Emoji",
+          "type": "hidden",
+          "default": "⚡"
+        },
+        {
+          "id": "textValue",
+          "label": "Text",
+          "type": "hidden",
+          "default": "CASEY"
+        },
+        {
+          "id": "textFont",
+          "label": "Font",
+          "type": "hidden",
+          "default": "Roboto Flex"
+        },
+        {
+          "id": "etchBool",
+          "label": "Etch into Case (Bool · off = Extrude)",
+          "type": "checkbox",
+          "default": false
+        }
+      ],
+      "params": [
+        { "id": "sizeMm", "label": "Icon Size (mm)", "type": "number", "default": 14.0, "min": 5, "max": 80, "step": 1 },
+        { "id": "depthMm", "label": "Extrude / Etch Depth (mm)", "type": "number", "default": 1.2, "min": 0.3, "max": 8.0, "step": 0.2 }
+      ]
+    },
+    {
+      "id": "blank_tile",
+      "category": "layout",
+      "name": "Blank Modular Tile",
+      "description": "Clean parametric 1U (or multi-U) filler block or accent surface tile.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 2,
+      "variants": [],
+      "params": [
+        { "id": "unitsX", "label": "Width (U)", "type": "number", "default": 1, "min": 0.5, "max": 4, "step": 0.25 },
+        { "id": "unitsY", "label": "Depth (U)", "type": "number", "default": 1, "min": 0.5, "max": 4, "step": 0.25 },
+        { "id": "heightMm", "label": "Height (mm)", "type": "number", "default": 4, "min": 1, "max": 25, "step": 0.5 }
+      ]
+    },
+    {
+      "id": "angled_wedge",
+      "category": "layout",
+      "name": "Ergonomic Tenting Wedge",
+      "description": "Angled riser block for tilted key clusters or wrist elevation.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "variants": [],
+      "params": [
+        { "id": "unitsX", "label": "Width (U)", "type": "number", "default": 2, "min": 1, "max": 6, "step": 0.5 },
+        { "id": "angleDeg", "label": "Angle (°)", "type": "number", "default": 12, "min": 3, "max": 35, "step": 1 }
+      ]
+    }
+  ]
+}
