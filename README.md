@@ -240,4 +240,4 @@ Edit `library/glyphs.json`:
 
 ## Support
 
-If Casey saved you time or sparked an idea, you can **[Buy me a coffee on Ko-fi](https://ko-fi.com/steffen69128)** to help fuel late-night prototypes, filament spools, and more open releases. ☕️
+If Casey saved you time or sparked an idea, you can **[Support Casey on Ko-fi](https://ko-fi.com/steffen69128)** to help fuel late-night prototypes, filament spools, and more open releases. ☕️

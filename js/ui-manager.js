@@ -248,13 +248,12 @@ export class UIManager {
       coffeeLink.title = 'Support Casey on Ko-fi';
       coffeeLink.innerHTML = `
         <span class="rail-pill" aria-hidden="true">
-          <svg class="bmc-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M4.5 7.5H16.5V14.5C16.5 17.5 14.1 19.8 11.1 19.8H9.9C6.9 19.8 4.5 17.5 4.5 14.5V7.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-            <path d="M16.5 9.2H18.4C19.8 9.2 20.9 10.3 20.9 11.7C20.9 13.1 19.8 14.2 18.4 14.2H16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-            <path d="M10.5 16.2C10.5 16.2 7.8 14.5 7.8 12.7C7.8 11.9 8.4 11.3 9.2 11.3C9.8 11.3 10.2 11.6 10.5 12.1C10.8 11.6 11.2 11.3 11.8 11.3C12.6 11.3 13.2 11.9 13.2 12.7C13.2 14.5 10.5 16.2 10.5 16.2Z" fill="var(--md-sys-color-primary)"/>
+          <svg class="kofi-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M18.6 6.2H4.2C3.5 6.2 3 6.7 3 7.4V14.4C3 17.5 5.5 20 8.6 20H12.2C15.1 20 17.5 17.8 17.8 15H18.6C20.6 15 22.2 13.4 22.2 11.4V9.8C22.2 7.8 20.6 6.2 18.6 6.2ZM18.6 12.6H17.8V8.6H18.6C19.3 8.6 19.8 9.1 19.8 9.8V11.4C19.8 12.1 19.3 12.6 18.6 12.6Z" fill="currentColor"/>
+            <path d="M10.4 16.4C10.4 16.4 7.2 14.4 7.2 12.3C7.2 11.2 8 10.4 9 10.4C9.7 10.4 10.1 10.8 10.4 11.3C10.7 10.8 11.1 10.4 11.8 10.4C12.8 10.4 13.6 11.2 13.6 12.3C13.6 14.4 10.4 16.4 10.4 16.4Z" fill="#e07a9f"/>
           </svg>
         </span>
-        <span class="rail-label">Buy me a coffee</span>
+        <span class="rail-label">Ko-fi</span>
       `;
       this.el.navRail.appendChild(coffeeLink);
     }
