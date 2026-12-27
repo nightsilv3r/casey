@@ -43,7 +43,7 @@ No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **
 ### Datasheet-Accurate Hardware Library
 - **Inputs:**
   - **Mechanical Key MX** — `14.0 × 14.0 mm` snap-in lip (`1.5 mm` thick) + `15.6 × 15.6 mm` underside clip relief, `1U–3U` widths, **`DSA` / `Cherry` / `Dome` / `Typewriter (Round)`** keycaps with toggleable **Hollow Side Skirt** and real **`4.20 × 1.28 × 4.2 mm` Cherry MX `+` cross stem cavities**.
-  - **Rotary Encoder EC11** — `Ø7.2 mm` M7 bushing bore + `13 × 13 mm` underside body relief + knurled/smooth knobs with carved **`6 mm` D-Shaft** or **Round/T18** underside shaft bores.
+  - **Rotary Encoder EC11** & **Rotary Potentiometer (Poti)** — `WH148 16mm`, `Alpha 9mm (RV09)`, and `Alpha 24mm` mounts with anti-rotation tab pockets, `Ø7.2 mm` / `3/8"` bushing bores, and printable **Knurled / Smooth / Synth Skirted / Davies Fluted** knobs with carved **`6 mm` D-Shaft** or **T18 Round** bores.
   - **Push Button** — All 6 standard maker sizes (`6×6 mm` & `12×12 mm` tactile, `Ø12 mm` PBS-33B, `Ø16 mm` metal/LED, `Ø24 mm` & `Ø30 mm` Sanwa arcade) with optional round/square plungers.
   - **Gamepad D-Pad (4× 6×6)** — Top-down 3-piece assembly (4× molded `6×6 mm` tactile switch cradles, captive Classic Cross / 8-Way Disc rocker, and flush Press-Fit / 4× M2 Screw / Glue Header Bezel).
   - **Linear Slide Potentiometer (Fader)**.

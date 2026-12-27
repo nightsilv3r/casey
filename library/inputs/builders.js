@@ -746,3 +746,120 @@ export function buildGamepadDpad(cfg, tokens = {}) {
 
   return parts;
 }
+
+/**
+ * Rotary Potentiometer (Poti — WH148 16mm, Alpha 9mm RV09, Alpha 24mm):
+ * - Flush Y <= 0 mounting plate with exact 2.5 mm threaded bushing grip + underside body relief
+ *   + optional anti-rotation tab pocket + bold etched circular dial groove.
+ * - Printable Synth Skirted Pointer, Davies Fluted, or Smooth Minimal knobs with real
+ *   6 mm T18 knurled/round or D-shaft underside bores!
+ */
+export function buildRotaryPoti(cfg, tokens = {}) {
+  const parts = [];
+  const model = cfg.variants?.potiModel ?? 'wh148_16';
+  const knobStyle = cfg.variants?.knobStyle ?? 'skirted';
+  const shaftType = cfg.variants?.shaftType ?? 'round_6mm';
+  const hasTab = cfg.variants?.antiRotationTab ?? true;
+  const skirtDepth = Math.max(2.5, cfg.skirtDepth ?? 3.0);
+  const cutDepth = Math.max(tokens.hostThickness ?? 6, skirtDepth) + 3.0;
+
+  const specs = {
+    wh148_16: { boreR: 3.65, bodyR: 8.8, tabOffset: 7.8, tabR: 1.45, outerR: Math.max(8.8, ((tokens.unitMm || 19.05) - 0.5) / 2) },
+    rv09_9:   { boreR: 3.6,  bodyR: 6.2, tabOffset: 0,   tabR: 0,    outerR: Math.max(8.0, ((tokens.unitMm || 19.05) - 0.5) / 2) },
+    alpha_24: { boreR: 4.9,  bodyR: 12.6, tabOffset: 10.5, tabR: 1.65, outerR: 13.8 },
+  };
+  const s = specs[model] ?? specs.wh148_16;
+  const innerCollarR = Math.max(s.boreR + 1.5, s.outerR - 1.15);
+
+  // 1. Flush Y <= 0 bushing grip collar (2.5 mm thick so M7 / 3/8" hex nut threads cleanly)
+  parts.push({
+    geometry: makeRing(innerCollarR, s.boreR, 2.5, -2.5, 32),
+    colorSlot: cfg.colorSlot,
+    role: 'core',
+  });
+
+  // 2. Host Cutouts: threaded bushing bore + underside body relief + optional anti-rotation tab + dial groove
+  const nutGripBottomY = -2.5;
+  parts.push({
+    geometry: makeCylinder(s.boreR, s.boreR, 4.5, 28, 0, nutGripBottomY - 0.1, 0),
+    isHostCutout: true,
+    role: 'cutout',
+  });
+  const reliefH = Math.max(2.0, nutGripBottomY - -cutDepth);
+  parts.push({
+    geometry: makeCylinder(s.bodyR, s.bodyR, reliefH, 32, 0, -cutDepth, 0),
+    isHostCutout: true,
+    role: 'cutout',
+  });
+  if (hasTab && s.tabOffset > 0) {
+    // Blind underside anti-rotation tab pocket (1.8 mm deep from -2.5 up to -0.7 — doesn't poke through top face!)
+    parts.push({
+      geometry: makeCylinder(s.tabR, s.tabR, 2.4, 16, -s.tabOffset, nutGripBottomY - 0.5, 0),
+      isHostCutout: true,
+      role: 'cutout',
+    });
+  }
+  parts.push({
+    geometry: makeCircleGroove(s.outerR, 1.05, 0.6, 40),
+    isHostCutout: true,
+    role: 'cutout',
+  });
+
+  // 3. Printable Poti Knob (role: 'cap') with real 6 mm T18/D-shaft underside bore
+  if (knobStyle !== 'none') {
+    const r = (cfg.params.knobDiameter ?? 15) / 2;
+    const h = cfg.params.knobHeight ?? 14;
+    const knobBaseY = 2.2;
+    const knobGeos = [];
+
+    if (knobStyle === 'skirted') {
+      // Classic Moog/Roland tapered synth knob with wider base skirt + pointer ridge
+      const skirtR = r * 1.12;
+      knobGeos.push(makeCylinder(skirtR * 0.96, skirtR, 2.6, 32, 0, knobBaseY, 0));
+      knobGeos.push(makeCylinder(r * 0.80, r * 0.94, h - 2.2, 32, 0, knobBaseY + 2.2, 0));
+      // Raised pointer line down the front face & across top
+      knobGeos.push(makeBox(1.4, h - 1.2, 1.6, 0, knobBaseY + 1.4, -(r * 0.86)));
+      knobGeos.push(makeBox(1.4, 1.0, r * 0.72, 0, knobBaseY + h - 0.3, -(r * 0.42)));
+    } else if (knobStyle === 'fluted') {
+      // Classic Davies 1900H 6-flute synth knob + pointer bar
+      knobGeos.push(makeCylinder(r * 0.84, r * 0.96, h, 32, 0, knobBaseY, 0));
+      const flutes = 6;
+      for (let i = 0; i < flutes; i++) {
+        const a = (i / flutes) * Math.PI * 2;
+        const rib = makeCylinder(r * 0.16, r * 0.20, h - 1.0, 14, Math.cos(a) * r * 0.84, knobBaseY + 0.5, Math.sin(a) * r * 0.84);
+        knobGeos.push(rib);
+      }
+      knobGeos.push(makeBox(1.5, 1.1, r * 0.78, 0, knobBaseY + h - 0.3, -(r * 0.38)));
+    } else {
+      // Smooth Minimal Studio Dial
+      knobGeos.push(makeCylinder(r * 0.92, r, h, 36, 0, knobBaseY, 0));
+      knobGeos.push(makeBox(1.3, 0.9, r * 0.65, 0, knobBaseY + h - 0.25, -(r * 0.35)));
+    }
+
+    const solidKnob = csgUnion(knobGeos);
+
+    // Underside 6 mm shaft bore (T18 knurled/round or D-shaft)
+    const boreDepth = Math.min(11.0, Math.max(4.5, h - 2.8));
+    let shaftBoreGeo;
+    if (shaftType === 'd_shaft') {
+      const shaftR = 3.125;
+      const flatY = 1.625;
+      const cutAng = Math.asin(flatY / shaftR);
+      const dShape = new THREE.Shape();
+      dShape.absarc(0, 0, shaftR, Math.PI - cutAng, Math.PI * 2 + cutAng, false);
+      dShape.closePath();
+      shaftBoreGeo = extrudeVertical(dShape, boreDepth + 0.5, knobBaseY - 0.5, false);
+    } else {
+      // 6.0 mm knurled T18 / round shaft (+0.16 mm FDM press-fit clearance -> Ø6.16 mm)
+      shaftBoreGeo = makeCylinder(3.08, 3.08, boreDepth + 0.5, 32, 0, knobBaseY - 0.5, 0);
+    }
+
+    parts.push({
+      geometry: csgSubtract(solidKnob, [shaftBoreGeo]),
+      colorSlot: cfg.capColorSlot ?? 3,
+      role: 'cap',
+    });
+  }
+
+  return parts;
+}

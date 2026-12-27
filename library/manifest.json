@@ -107,6 +107,62 @@
       ]
     },
     {
+      "id": "rotary_poti",
+      "category": "inputs",
+      "name": "Rotary Potentiometer (Poti)",
+      "description": "Datasheet-accurate WH148 16mm, Alpha 9mm (RV09), & 24mm potentiometer mounts with anti-rotation tab hole and printable synth/fluted pointer knobs.",
+      "footprint": [1, 1],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "hasCapColor": true,
+      "defaultCapColorSlot": 3,
+      "variants": [
+        {
+          "id": "potiModel",
+          "label": "Poti Model",
+          "type": "select",
+          "default": "wh148_16",
+          "options": [
+            { "value": "wh148_16", "label": "WH148 / Alpha 16mm (B10K Std)" },
+            { "value": "rv09_9", "label": "Alpha 9mm / RV09 (Compact)" },
+            { "value": "alpha_24", "label": "Alpha 24mm (Guitar / Amp)" }
+          ]
+        },
+        {
+          "id": "knobStyle",
+          "label": "Knob Style",
+          "type": "select",
+          "default": "skirted",
+          "options": [
+            { "value": "skirted", "label": "Synth Skirted Pointer" },
+            { "value": "fluted", "label": "Davies Fluted Synth" },
+            { "value": "smooth", "label": "Smooth Minimal Dial" },
+            { "value": "none", "label": "Mount Only (No Knob)" }
+          ]
+        },
+        {
+          "id": "shaftType",
+          "label": "Shaft Bore (Underside Bool)",
+          "type": "select",
+          "default": "round_6mm",
+          "options": [
+            { "value": "round_6mm", "label": "6 mm T18 Knurled / Round" },
+            { "value": "d_shaft", "label": "6 mm D-Shaft (Flat)" }
+          ]
+        },
+        {
+          "id": "antiRotationTab",
+          "label": "Anti-Rotation Tab Pocket",
+          "type": "checkbox",
+          "default": true
+        }
+      ],
+      "params": [
+        { "id": "knobDiameter", "label": "Knob Diameter (mm)", "type": "number", "default": 15, "min": 10, "max": 32, "step": 1 },
+        { "id": "knobHeight", "label": "Knob Height (mm)", "type": "number", "default": 14, "min": 8, "max": 26, "step": 1 }
+      ]
+    },
+    {
       "id": "tactile_button",
       "category": "inputs",
       "name": "Push Button",

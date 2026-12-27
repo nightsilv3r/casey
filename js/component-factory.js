@@ -16,6 +16,7 @@ import {
   buildMxKey,
   buildPotentiometer,
   buildRotaryEncoder,
+  buildRotaryPoti,
   buildTactileButton,
 } from '../library/inputs/builders.js';
 import { buildCameraModule, buildIrSensor, buildUltrasonicHcsr04 } from '../library/sensors/builders.js';
@@ -35,6 +36,7 @@ import { buildAngledWedge, buildBlankTile, buildIconDecal } from '../library/lay
 const BUILDERS = {
   mx_key: buildMxKey,
   rotary_encoder: buildRotaryEncoder,
+  rotary_poti: buildRotaryPoti,
   tactile_button: buildTactileButton,
   gamepad_dpad: buildGamepadDpad,
   potentiometer: buildPotentiometer,

@@ -542,17 +542,25 @@ html, body {
 .rail-item.rail-coffee {
   margin-top: auto;
   text-decoration: none;
-  padding-top: 8px;
+  padding-top: 12px;
+  position: relative;
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.rail-item.rail-coffee .rail-label {
-  text-align: center;
-  line-height: 1.2;
-  font-size: 9.5px;
+.rail-item.rail-coffee::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 1px;
+  background: var(--md-sys-color-outline-variant);
+  opacity: 0.85;
 }
 
 .rail-item.rail-coffee .rail-pill {
+  height: 40px;
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
 }

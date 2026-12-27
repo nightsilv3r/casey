@@ -17,6 +17,7 @@ import {
 const COMP_ICONS = {
   mx_key: 'keyboard_alt',
   rotary_encoder: 'tune',
+  rotary_poti: 'speed',
   tactile_button: 'radio_button_checked',
   gamepad_dpad: 'gamepad',
   potentiometer: 'linear_scale',
@@ -248,12 +249,12 @@ export class UIManager {
       coffeeLink.title = 'Support Casey on Ko-fi';
       coffeeLink.innerHTML = `
         <span class="rail-pill" aria-hidden="true">
-          <svg class="kofi-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <svg class="kofi-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M18.6 6.2H4.2C3.5 6.2 3 6.7 3 7.4V14.4C3 17.5 5.5 20 8.6 20H12.2C15.1 20 17.5 17.8 17.8 15H18.6C20.6 15 22.2 13.4 22.2 11.4V9.8C22.2 7.8 20.6 6.2 18.6 6.2ZM18.6 12.6H17.8V8.6H18.6C19.3 8.6 19.8 9.1 19.8 9.8V11.4C19.8 12.1 19.3 12.6 18.6 12.6Z" fill="currentColor"/>
             <path d="M10.4 16.4C10.4 16.4 7.2 14.4 7.2 12.3C7.2 11.2 8 10.4 9 10.4C9.7 10.4 10.1 10.8 10.4 11.3C10.7 10.8 11.1 10.4 11.8 10.4C12.8 10.4 13.6 11.2 13.6 12.3C13.6 14.4 10.4 16.4 10.4 16.4Z" fill="#e07a9f"/>
           </svg>
         </span>
-        <span class="rail-label">Ko-fi</span>
+        <span class="rail-label">Tip Jar</span>
       `;
       this.el.navRail.appendChild(coffeeLink);
     }
