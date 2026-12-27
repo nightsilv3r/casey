@@ -579,6 +579,21 @@ export class UIManager {
       searchInput.value = state.config.variants.textValue;
     }
     searchRow.appendChild(searchInput);
+    const clearIconSearch = document.createElement('button');
+    clearIconSearch.type = 'button';
+    clearIconSearch.className = `search-clear-btn ${searchInput.value ? '' : 'hidden'}`;
+    clearIconSearch.title = 'Clear';
+    clearIconSearch.innerHTML = '<span class="ms">close</span>';
+    clearIconSearch.addEventListener('click', () => {
+      searchInput.value = '';
+      clearIconSearch.classList.add('hidden');
+      searchInput.dispatchEvent(new Event('input'));
+      searchInput.focus();
+    });
+    searchInput.addEventListener('input', () => {
+      clearIconSearch.classList.toggle('hidden', !searchInput.value);
+    });
+    searchRow.appendChild(clearIconSearch);
     wrap.appendChild(searchRow);
 
     let textPreviewEl = null;
@@ -839,6 +854,21 @@ export class UIManager {
         searchInput.value = state.config.variants.capIconValue;
       }
       searchRow.appendChild(searchInput);
+      const clearCapSearch = document.createElement('button');
+      clearCapSearch.type = 'button';
+      clearCapSearch.className = `search-clear-btn ${searchInput.value ? '' : 'hidden'}`;
+      clearCapSearch.title = 'Clear';
+      clearCapSearch.innerHTML = '<span class="ms">close</span>';
+      clearCapSearch.addEventListener('click', () => {
+        searchInput.value = '';
+        clearCapSearch.classList.add('hidden');
+        searchInput.dispatchEvent(new Event('input'));
+        searchInput.focus();
+      });
+      searchInput.addEventListener('input', () => {
+        clearCapSearch.classList.toggle('hidden', !searchInput.value);
+      });
+      searchRow.appendChild(clearCapSearch);
       wrap.appendChild(searchRow);
 
       let capTextPreviewEl = null;
@@ -1788,8 +1818,25 @@ return { host, tokens };`;
       });
     });
 
-    // Library search
-    this.el.librarySearch.addEventListener('input', () => this.renderLibrary());
+    // Library search + M3 trailing clear button
+    const clearLibSearchBtn = document.getElementById('btn-clear-library-search');
+    const syncLibClearBtn = () => {
+      if (clearLibSearchBtn) {
+        clearLibSearchBtn.classList.toggle('hidden', !this.el.librarySearch.value);
+      }
+    };
+    this.el.librarySearch.addEventListener('input', () => {
+      syncLibClearBtn();
+      this.renderLibrary();
+    });
+    if (clearLibSearchBtn) {
+      clearLibSearchBtn.addEventListener('click', () => {
+        this.el.librarySearch.value = '';
+        syncLibClearBtn();
+        this.renderLibrary();
+        this.el.librarySearch.focus();
+      });
+    }
 
     // Placement params
     const bindCfg = (input, key) => {

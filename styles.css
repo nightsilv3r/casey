@@ -715,6 +715,41 @@ html, body {
   color: var(--md-sys-color-outline);
 }
 
+.search-clear-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--md-shape-full);
+  border: none;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.search-clear-btn .ms {
+  font-size: 16px;
+}
+
+.search-clear-btn:hover {
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface);
+}
+
+.icon-picker-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.icon-picker-search .search-clear-btn {
+  position: absolute;
+  right: 6px;
+}
+
 /* Visual 2-Column M3 Component Card Grid */
 .card-catalog {
   flex: 1;
