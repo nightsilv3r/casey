@@ -96,6 +96,8 @@ export class UIManager {
       configColorSlots: document.getElementById('config-color-slots'),
       capColorRow: document.getElementById('cap-color-row'),
       configCapColorSlots: document.getElementById('config-cap-color-slots'),
+      coverColorRow: document.getElementById('cover-color-row'),
+      configCoverColorSlots: document.getElementById('config-cover-color-slots'),
       codeSection: document.getElementById('code-section'),
       codeBody: document.getElementById('code-body'),
       codeEditor: document.getElementById('code-editor'),
@@ -447,7 +449,8 @@ export class UIManager {
     );
     const hasCapIcon =
       (def.id === 'mx_key' && (state.config.variants.keycap ?? 'dsa') !== 'none') ||
-      (def.id === 'rotary_encoder' && (state.config.variants.knob ?? 'knurled') !== 'none');
+      (def.id === 'rotary_encoder' && (state.config.variants.knob ?? 'knurled') !== 'none') ||
+      (def.id === 'gamepad_dpad' && (state.config.variants.dpadStyle ?? 'cross') !== 'none');
     this.el.variantsSection.classList.toggle(
       'hidden',
       visibleVariants.length === 0 && !hasCapIcon && def.id !== 'icon_decal'
@@ -538,9 +541,15 @@ export class UIManager {
       }
     }
 
-    // Optional Cap / Knob Icon Etching or Extrusion Picker on MX Keys & Rotary Encoders (only when cap/knob is enabled)
+    // Optional Cap / Knob / D-Pad Icon Etching or Extrusion Picker
     if (hasCapIcon) {
-      this._renderCapIconPicker(def.id === 'rotary_encoder' ? 'Knob Icon' : 'Keycap Icon');
+      const iconLbl =
+        def.id === 'rotary_encoder'
+          ? 'Knob Icon'
+          : def.id === 'gamepad_dpad'
+          ? 'Center Icon'
+          : 'Keycap Icon';
+      this._renderCapIconPicker(iconLbl);
     }
 
     // Parameters -> Material Design 3 Sliders with synced numeric value pills (filtered by showWhen)
@@ -1500,6 +1509,30 @@ return { host, tokens };`;
         this.el.configCapColorSlots.appendChild(dot);
       }
     }
+
+    // Separate Cover / Header Bezel Filament Color Picker (e.g. Gamepad D-Pad Cover)
+    const showCoverColor = !isHost && Boolean(def?.hasCoverColor) && state.config.mode !== 'bool';
+    if (this.el.coverColorRow) {
+      this.el.coverColorRow.classList.toggle('hidden', !showCoverColor);
+    }
+    if (showCoverColor && this.el.configCoverColorSlots) {
+      const activeCoverSlot = Number(
+        state.config.variants?.coverColorSlot ?? def.defaultCoverColorSlot ?? state.config.colorSlot ?? 1
+      );
+      this.el.configCoverColorSlots.innerHTML = '';
+      for (const f of state.filaments) {
+        const dot = document.createElement('button');
+        dot.className = `color-dot ${activeCoverSlot === f.slot ? 'active' : ''}`;
+        dot.style.background = f.color;
+        dot.title = `Cover Slot ${f.slot}: ${f.name}`;
+        dot.addEventListener('click', () => {
+          state.config.variants.coverColorSlot = f.slot;
+          this.renderColorSlotPicker();
+          emit('config-changed');
+        });
+        this.el.configCoverColorSlots.appendChild(dot);
+      }
+    }
   }
 
   syncHostToolbar() {
@@ -2408,7 +2441,7 @@ return { host, tokens };`;
     modal.classList.remove('hidden');
   }
 
-  openSavedProjectsModal(projects, { onLoad, onDelete }) {
+  openSavedProjectsModal(projects, { onLoad, onRename, onDelete }) {
     const modal = document.getElementById('projects-modal');
     const listEl = document.getElementById('saved-projects-list');
     const closeBtn = document.getElementById('projects-modal-close');
@@ -2470,6 +2503,23 @@ return { host, tokens };`;
           <div class="saved-project-name">${proj.name}</div>
           <div class="saved-project-meta">${String(h.shape || 'square').toUpperCase()} · ${count} parts${when ? ` · ${when}` : ''}</div>
         `;
+        const actions = document.createElement('div');
+        actions.style.display = 'flex';
+        actions.style.gap = '2px';
+
+        if (typeof onRename === 'function') {
+          const renBtn = document.createElement('button');
+          renBtn.className = 'icon-btn';
+          renBtn.title = 'Rename saved project';
+          renBtn.innerHTML = '<span class="ms">edit</span>';
+          renBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const updated = await onRename(proj.name);
+            if (updated) render(updated);
+          });
+          actions.appendChild(renBtn);
+        }
+
         const delBtn = document.createElement('button');
         delBtn.className = 'icon-btn danger';
         delBtn.title = 'Delete saved project';
@@ -2479,7 +2529,9 @@ return { host, tokens };`;
           const updated = onDelete(proj.name);
           render(updated);
         });
-        row.append(thumb, info, delBtn);
+        actions.appendChild(delBtn);
+
+        row.append(thumb, info, actions);
         row.addEventListener('click', () => {
           onLoad(proj);
           close();

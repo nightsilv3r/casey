@@ -460,6 +460,24 @@ async function init() {
         emit('host-changed', { newHost: true });
         ui.showToast(`Loaded "${proj.name}"`);
       },
+      onRename: async (oldName) => {
+        const newName = await ui.promptExportName(oldName, {
+          title: 'Rename Saved Project',
+          desc: `Enter a new name for "${oldName}".`,
+          suffix: '',
+          okLabel: 'Rename',
+        });
+        if (!newName || newName === oldName) return null;
+        const list = readSavedProjects();
+        const target = list.find((p) => p.name === oldName);
+        if (!target) return null;
+        const filtered = list.filter((p) => p.name !== newName);
+        target.name = newName;
+        writeSavedProjects(filtered);
+        if (lastProjectName === oldName) lastProjectName = newName;
+        ui.showToast(`Renamed "${oldName}" to "${newName}"`);
+        return filtered;
+      },
       onDelete: (name) => {
         const next = readSavedProjects().filter((p) => p.name !== name);
         writeSavedProjects(next);

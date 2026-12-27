@@ -609,12 +609,12 @@ export function buildGamepadDpad(cfg, tokens = {}) {
 
   const headerThick = 2.0;      // Y = -2.0 .. 0.0 (flush cover!)
   const flangeH = 1.2;          // D-Pad ground plate thickness
-  const coverGap = 0.6;         // Clearance between top of D-Pad flange (-2.6) and underside of cover (-2.0)
-  const flangeBaseY = -(headerThick + coverGap + flangeH); // -3.8 mm (exact height where switch plunger tips sit!)
+  const coverGap = 2.2;         // Generous clearance between top of D-Pad flange (-4.2) and underside of cover (-2.0)
+  const flangeBaseY = -(headerThick + coverGap + flangeH); // -5.4 mm
   const switchH = Math.max(4.3, parseFloat(cfg.variants?.switchHeight ?? '5.0') || 5.0);
   const switchBodyH = 3.5;      // Standard 6×6 tactile plastic housing height
-  const pocketFloorY = flangeBaseY - switchH;         // e.g. -8.8 mm for 5.0 mm switch
-  const wellFloorY = pocketFloorY + switchBodyH;      // e.g. -5.3 mm (switch body flush in cradle, plunger rises to -3.8)
+  const pocketFloorY = flangeBaseY - switchH - 0.4;   // +2.0 mm deeper overall (e.g. -10.8 mm for 5.0 mm switch)
+  const wellFloorY = pocketFloorY + switchBodyH;      // e.g. -7.3 mm (switch body flush in cradle, plunger rises to -5.4)
   const cradleBotY = pocketFloorY - 1.4;              // 1.4 mm solid cradle floor under switches (with pin slots)
   const swOffset = Math.max(5.8, span / 2 - 4.2);
   const switchCenters = [
@@ -731,7 +731,7 @@ export function buildGamepadDpad(cfg, tokens = {}) {
   const headerBezel = csgSubtract(headerBody, headerCuts);
   parts.push({
     geometry: headerBezel,
-    colorSlot: cfg.colorSlot,
+    colorSlot: Number(cfg.variants?.coverColorSlot ?? 2),
     role: 'cap',
     capGroup: 'header',
   });
@@ -750,10 +750,125 @@ export function buildGamepadDpad(cfg, tokens = {}) {
     capGeos.push(makeBox(armW - 0.3, armTotalH, span - 0.3, 0, flangeBaseY, 0));
 
     let dpadCap = csgUnion(capGeos);
-    const dimple = new THREE.SphereGeometry(armW * 0.38, 18, 12);
-    dimple.scale(1, 0.38, 1);
-    dimple.translate(0, capH + 0.55, 0);
-    dpadCap = csgSubtract(dpadCap, [dimple]);
+    const capCuts = [];
+    const centerStyle = cfg.variants?.centerStyle ?? 'dimple';
+    const armMarkings = cfg.variants?.armMarkings ?? 'none';
+
+    // Center Style: Dimple, Ring, or Flat
+    if (centerStyle === 'dimple') {
+      const dimple = new THREE.SphereGeometry(armW * 0.38, 18, 12);
+      dimple.scale(1, 0.38, 1);
+      dimple.translate(0, capH + 0.55, 0);
+      capCuts.push(dimple);
+    } else if (centerStyle === 'ring') {
+      const rOut = Math.min(armW * 0.36, 3.6);
+      const rIn = Math.max(0.8, rOut - 0.85);
+      capCuts.push(makeRing(rOut, rIn, 1.2, capH - 0.65, 28));
+    }
+
+    // Arm / Side Markings on all 4 arms (+X, -X, +Z, -Z)
+    const armMid = (armW / 2 + (span - 0.3) / 2) / 2;
+    const armAngles = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+    if (armMarkings === 'arrows') {
+      const triLen = Math.min(3.6, (span / 2 - armW / 2) * 0.52);
+      const triHalfW = Math.min(2.2, armW * 0.26);
+      for (const a of armAngles) {
+        const tri = new THREE.Shape();
+        tri.moveTo(triLen * 0.6, 0);
+        tri.lineTo(-triLen * 0.45, -triHalfW);
+        tri.lineTo(-triLen * 0.45, triHalfW);
+        tri.closePath();
+        const g = extrudeVertical(tri, 1.4, capH - 0.7, false);
+        g.translate(armMid, 0, 0);
+        g.rotateY(a);
+        capCuts.push(g);
+      }
+    } else if (armMarkings === 'ridges') {
+      const barLen = Math.max(2.4, armW * 0.56);
+      const armSpan = Math.max(2.0, span / 2 - armW / 2 - 1.2);
+      const spacing = Math.min(1.8, armSpan / 3);
+      for (const a of armAngles) {
+        for (const offset of [-spacing, 0, spacing]) {
+          const bar = makeBox(0.75, 1.3, barLen, armMid + offset, capH - 0.65, 0);
+          bar.rotateY(a);
+          capCuts.push(bar);
+        }
+      }
+    } else if (armMarkings === 'dots') {
+      const dotR = Math.min(1.45, armW * 0.17);
+      for (const a of armAngles) {
+        const dot = makeCylinder(dotR, dotR, 1.3, 18, Math.cos(a) * armMid, capH - 0.65, Math.sin(a) * armMid);
+        capCuts.push(dot);
+      }
+    }
+
+    // Optional Center Icon / Emoji / Text (Etch or Extrude)
+    const iconKind = cfg.variants?.capIconKind ?? 'none';
+    const iconVal =
+      cfg.variants?.capIconValue ??
+      (iconKind === 'text' ? 'Text' : iconKind === 'emoji' ? '⚡' : 'sports_esports');
+    const iconStyle = cfg.variants?.capIconStyle ?? 'etch';
+    const iconColorSlot = Number(cfg.variants?.capIconColorSlot ?? 1);
+    const iconFont = cfg.variants?.capIconFont || 'Roboto Flex';
+    let extraIconPart = null;
+
+    if (
+      (iconKind === 'material' || iconKind === 'emoji' || iconKind === 'text') &&
+      String(iconVal).trim().length > 0
+    ) {
+      const iconSize = Math.min(armW * 0.74, 7.6);
+      const etchDepth = centerStyle === 'dimple' ? 1.05 : 0.8;
+      if (iconStyle === 'etch') {
+        const glyphCuts = buildGlyphExtrusionGeometries(
+          iconKind,
+          iconVal,
+          iconSize,
+          etchDepth + 1.2,
+          capH - etchDepth,
+          iconFont
+        );
+        capCuts.push(...glyphCuts);
+        const inlayGeos = buildGlyphExtrusionGeometries(
+          iconKind,
+          iconVal,
+          iconSize,
+          0.25,
+          capH - etchDepth + 0.03,
+          iconFont
+        );
+        if (inlayGeos.length > 0) {
+          extraIconPart = {
+            geometry: mergeNormalized(inlayGeos),
+            colorSlot: iconColorSlot,
+            previewOnly: true,
+            role: 'cap',
+            capGroup: 'cross',
+          };
+        }
+      } else {
+        const extrudeBaseY = centerStyle === 'dimple' ? capH - 0.55 : capH - 0.25;
+        const glyphGeos = buildGlyphExtrusionGeometries(
+          iconKind,
+          iconVal,
+          iconSize,
+          1.15,
+          extrudeBaseY,
+          iconFont
+        );
+        if (glyphGeos.length > 0) {
+          extraIconPart = {
+            geometry: mergeNormalized(glyphGeos),
+            colorSlot: iconColorSlot,
+            role: 'cap',
+            capGroup: 'cross',
+          };
+        }
+      }
+    }
+
+    if (capCuts.length > 0) {
+      dpadCap = csgSubtract(dpadCap, capCuts);
+    }
 
     parts.push({
       geometry: dpadCap,
@@ -761,6 +876,9 @@ export function buildGamepadDpad(cfg, tokens = {}) {
       role: 'cap',
       capGroup: 'cross',
     });
+    if (extraIconPart) {
+      parts.push(extraIconPart);
+    }
   }
 
   return parts;
