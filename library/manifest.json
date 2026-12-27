@@ -242,6 +242,37 @@
       ]
     },
     {
+      "id": "camera_module",
+      "category": "sensors",
+      "name": "Camera Module",
+      "description": "Flush lens aperture + datasheet mounting bosses/cradle for ESP32-CAM (OV2640), Raspberry Pi Camera v2/v3, and OV7670.",
+      "footprint": [2, 2],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "variants": [
+        {
+          "id": "model",
+          "label": "Camera Model",
+          "type": "select",
+          "default": "esp32_cam",
+          "options": [
+            { "value": "esp32_cam", "label": "ESP32-CAM (OV2640 · Ø8.6 mm)" },
+            { "value": "rpi_cam", "label": "Raspberry Pi Cam v2/v3 (25×24 mm)" },
+            { "value": "ov7670", "label": "OV7670 / 14×14 Module (Ø12.4 mm)" }
+          ]
+        },
+        {
+          "id": "flashHole",
+          "label": "Flash LED Cutout (ESP32-CAM)",
+          "type": "checkbox",
+          "default": true
+        }
+      ],
+      "params": [
+        { "id": "bezelHeight", "label": "Lens Hood Height (mm)", "type": "number", "default": 0, "min": 0, "max": 10, "step": 0.5 }
+      ]
+    },
+    {
       "id": "oled_096",
       "category": "feedback",
       "name": "0.96\" OLED Display",

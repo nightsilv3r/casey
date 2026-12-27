@@ -55,7 +55,7 @@ No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **
   - **Perfboard `2.54 mm` Grid** — Configurable in **`cm`** (`Rectangle` or `Round / Disc`), toggling between **Stand on Feet** (elevated for solder clearance) and **Flush Bool Cutout** (direct wall perforation with zero added thickness).
 - **Connectors, Sensors, Mounting & Layout:**
   - Unified **USB Port** (`USB-C`, `Micro-USB`, `USB-A`, `USB-B`) with configurable outer border and internal MCU **Cable Boot Clearance**, plus **Cable Grommet**.
-  - **Ultrasonic HC-SR04** & **IR Sensor**.
+  - **Ultrasonic HC-SR04**, **IR Sensor**, & **Camera Module** (`ESP32-CAM OV2640` with flash LED cutout & PCB cradle, `Raspberry Pi Camera v2/v3` with 4× M2 bosses, and `OV7670` with 4× M3 bosses).
   - **Magnet Cutout (Bool)** (matching all 7 Host magnet sizes), **Screw Standoff**, **Cable Clip**, **Blank Modular Tile**, **Angled Tenting Wedge**.
 - **3D Icons, Emojis & Text (Etch or Extrude):**
   - Search **382 Google Material Symbols** (or type any Material Symbol name), **208 keyword-searchable Emojis**, or custom **Text** with live font preview across 6 Google Fonts (`Roboto Flex`, `Space Grotesk`, `Roboto Mono`, `Orbitron`, `Press Start 2P`, `Playfair Display`).
@@ -240,4 +240,4 @@ Edit `library/glyphs.json`:
 
 ## Support
 
-If Casey saved you time or sparked an idea, you can **[Buy me a coffee](https://buymeacoffee.com/steffenmitschelen)** to help fuel late-night prototypes, filament spools, and more open releases. ☕️
+If Casey saved you time or sparked an idea, you can **[Buy me a coffee on Ko-fi](https://ko-fi.com/steffen69128)** to help fuel late-night prototypes, filament spools, and more open releases. ☕️

@@ -18,7 +18,7 @@ import {
   buildRotaryEncoder,
   buildTactileButton,
 } from '../library/inputs/builders.js';
-import { buildIrSensor, buildUltrasonicHcsr04 } from '../library/sensors/builders.js';
+import { buildCameraModule, buildIrSensor, buildUltrasonicHcsr04 } from '../library/sensors/builders.js';
 import { buildLedBezel, buildOled096, buildTftDisplay } from '../library/feedback/builders.js';
 import { buildMcuMount, buildPerfboard } from '../library/electronics/builders.js';
 import {
@@ -40,6 +40,7 @@ const BUILDERS = {
   potentiometer: buildPotentiometer,
   ultrasonic_hcsr04: buildUltrasonicHcsr04,
   ir_sensor: buildIrSensor,
+  camera_module: buildCameraModule,
   oled_096: buildOled096,
   tft_display: buildTftDisplay,
   led_bezel: buildLedBezel,

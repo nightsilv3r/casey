@@ -22,6 +22,7 @@ const COMP_ICONS = {
   potentiometer: 'linear_scale',
   ultrasonic_hcsr04: 'sensors',
   ir_sensor: 'visibility',
+  camera_module: 'photo_camera',
   oled_096: 'monitor',
   tft_display: 'tablet',
   led_bezel: 'lightbulb',
@@ -238,19 +239,19 @@ export class UIManager {
         this.el.navRail.appendChild(btn);
       }
 
-      // Bottom-left M3 Navigation Rail utility slot: Buy Me a Coffee
+      // Bottom-left M3 Navigation Rail utility slot: Ko-fi
       const coffeeLink = document.createElement('a');
       coffeeLink.className = 'rail-item rail-coffee';
-      coffeeLink.href = 'https://buymeacoffee.com/steffenmitschelen';
+      coffeeLink.href = 'https://ko-fi.com/steffen69128';
       coffeeLink.target = '_blank';
       coffeeLink.rel = 'noopener noreferrer';
-      coffeeLink.title = 'Support Casey — Buy me a coffee';
+      coffeeLink.title = 'Support Casey on Ko-fi';
       coffeeLink.innerHTML = `
         <span class="rail-pill" aria-hidden="true">
           <svg class="bmc-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M5.5 7.5H18.5L17.1 20.1C17 21 16.2 21.7 15.3 21.7H8.7C7.8 21.7 7 21 6.9 20.1L5.5 7.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-            <path d="M4.2 7.5H19.8L18.9 4.8C18.7 4.2 18.1 3.8 17.5 3.8H6.5C5.9 3.8 5.3 4.2 5.1 4.8L4.2 7.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-            <path d="M12 16.7C12 16.7 9.4 15.1 9.4 13.4C9.4 12.6 10 12 10.7 12C11.3 12 11.7 12.3 12 12.8C12.3 12.3 12.7 12 13.3 12C14 12 14.6 12.6 14.6 13.4C14.6 15.1 12 16.7 12 16.7Z" fill="var(--md-sys-color-primary)"/>
+            <path d="M4.5 7.5H16.5V14.5C16.5 17.5 14.1 19.8 11.1 19.8H9.9C6.9 19.8 4.5 17.5 4.5 14.5V7.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M16.5 9.2H18.4C19.8 9.2 20.9 10.3 20.9 11.7C20.9 13.1 19.8 14.2 18.4 14.2H16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M10.5 16.2C10.5 16.2 7.8 14.5 7.8 12.7C7.8 11.9 8.4 11.3 9.2 11.3C9.8 11.3 10.2 11.6 10.5 12.1C10.8 11.6 11.2 11.3 11.8 11.3C12.6 11.3 13.2 11.9 13.2 12.7C13.2 14.5 10.5 16.2 10.5 16.2Z" fill="var(--md-sys-color-primary)"/>
           </svg>
         </span>
         <span class="rail-label">Buy me a coffee</span>
