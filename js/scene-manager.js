@@ -726,7 +726,7 @@ export class SceneManager {
 
     this.canvas.parentElement?.classList.toggle('render-mode', isStudio);
     this.floorGrid.visible = !isExport && !isStudio;
-    this.gridOverlayGroup.visible = !isExport && !isStudio;
+    this.gridOverlayGroup.visible = !isExport && state.showGrid;
     this._applyRenderMaterials();
     if (isStudio) {
       this._updateStudioFloor();
@@ -755,7 +755,7 @@ export class SceneManager {
 
     this.hostGroup.visible = !isExport && state.host.showTopShell !== false;
     this.bottomPlateGroup.visible = !isExport;
-    this.gridOverlayGroup.visible = !isExport && !isStudio;
+    this.gridOverlayGroup.visible = !isExport && state.showGrid;
     this.instancesGroup.visible = !isExport;
     this.gizmoGroup.visible = !isExport;
     this.ghostGroup.visible = !isExport && state.placingMode;
@@ -980,6 +980,7 @@ export class SceneManager {
 
   rebuildGridOverlay() {
     this._clearGroup(this.gridOverlayGroup);
+    this.gridOverlayGroup.visible = state.viewMode !== 'export' && state.showGrid;
     if (!state.showGrid) return;
     const wallsOnBottom =
       state.host.boxMode && (state.host.wallsOn || 'bottom') === 'bottom' && state.host.shape !== 'sphere';
@@ -1132,30 +1133,30 @@ export class SceneManager {
     rotGroup.position.y = yLift;
     rotGroup.rotation.y = THREE.MathUtils.degToRad(inst.config.rotation ?? 0);
 
-    const ringRadius = radius + 4.8;
+    const ringRadius = radius + 3.2;
     const rotMat = new THREE.MeshBasicMaterial({
       color: 0xb83b6a,
       depthTest: false,
       transparent: true,
       opacity: 0.96,
     });
-    const ringGeo = new THREE.TorusGeometry(ringRadius, 0.62, 10, 48);
+    const ringGeo = new THREE.TorusGeometry(ringRadius, 0.58, 10, 48);
     ringGeo.rotateX(Math.PI / 2);
     const ringMesh = new THREE.Mesh(ringGeo, rotMat);
     ringMesh.renderOrder = 21;
     ringMesh.userData = { gizmoRole: 'rotate', instanceId: inst.id };
 
-    // Invisible slightly thicker hit-torus so grabbing the rotation ring is effortless
-    const hitGeo = new THREE.TorusGeometry(ringRadius, 2.2, 8, 32);
+    // Invisible slightly thicker hit-torus (tight enough not to steal clicks from adjacent 1U elements)
+    const hitGeo = new THREE.TorusGeometry(ringRadius, 1.15, 8, 32);
     hitGeo.rotateX(Math.PI / 2);
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
     const hitMesh = new THREE.Mesh(hitGeo, hitMat);
     hitMesh.userData = { gizmoRole: 'rotate', instanceId: inst.id };
 
-    // Crisp Cap Charcoal grab knob marking the element's 0° forward orientation
+    // Matching Sneaker Berry grab knob marking the element's 0° forward orientation
     const knobMesh = new THREE.Mesh(
       new THREE.SphereGeometry(2.15, 14, 14),
-      new THREE.MeshBasicMaterial({ color: 0x1b2121, depthTest: false })
+      new THREE.MeshBasicMaterial({ color: 0xb83b6a, depthTest: false })
     );
     knobMesh.position.set(0, 0, -ringRadius);
     knobMesh.renderOrder = 22;
@@ -1331,23 +1332,64 @@ export class SceneManager {
     this.canvas.style.cursor = 'grabbing';
   }
 
+  /**
+   * Pick the nearest visible, front-facing placed instance under the current raycaster ray.
+   * Rejects wireframe LineSegments, elements facing away from the camera (back/underside walls),
+   * and elements occluded behind solid Host shells (including through cutout holes via rawHostCollider).
+   */
+  _pickVisibleInstanceAtPointer() {
+    const rawHits = this.raycaster.intersectObjects(this.instancesGroup.children, true);
+    const meshHits = rawHits.filter((h) => h.object.isMesh);
+    if (meshHits.length === 0) return null;
+
+    const hostTargets = [];
+    if (state.host.showTopShell !== false) {
+      if (this.hostMesh) hostTargets.push(this.hostMesh);
+      if (this.rawHostCollider) hostTargets.push(this.rawHostCollider);
+    }
+    if (this.bottomPlateMesh) hostTargets.push(this.bottomPlateMesh);
+    const hostHits =
+      hostTargets.length > 0 ? this.raycaster.intersectObjects(hostTargets, false) : [];
+    const nearestHostDist = hostHits.length > 0 ? hostHits[0].distance : Infinity;
+
+    for (const h of meshHits) {
+      if (h.distance > nearestHostDist + 4.5) continue;
+      const instId = h.object.userData.instanceId;
+      const inst = state.instances.find((i) => i.id === instId);
+      if (!inst) continue;
+
+      // Reject back-facing elements (e.g. opposite face of Cube/Sphere or underside of Plate)
+      const instNormal = new THREE.Vector3(...(inst.normal || [0, 1, 0])).normalize();
+      const toCam = this.camera.position.clone().sub(h.point).normalize();
+      if (toCam.dot(instNormal) < -0.15) continue;
+
+      return inst;
+    }
+    return null;
+  }
+
   _bindPointerEvents() {
     this.canvas.addEventListener('pointerdown', (e) => {
       this._cameraAnim = null;
       this._targetAnim = null;
+      this._gizmoFallbackInstId = null;
       this._pointerDownPos = { x: e.clientX, y: e.clientY };
       if (state.viewMode === 'export' || e.button !== 0 || state.placingMode) return;
 
       this._updatePointer(e);
       this.raycaster.setFromCamera(this.pointer, this.camera);
 
-      // 1. Check Move / Rotate Gizmo handles first
+      // 1. Check Move / Rotate Gizmo handles first (but remember any other element underneath in case of a plain click!)
       if (this.gizmoGroup.children.length > 0) {
         const gizmoHits = this.raycaster.intersectObjects(this.gizmoGroup.children, true);
         if (gizmoHits.length > 0) {
           const hitObj = gizmoHits[0].object;
           const role = hitObj.userData.gizmoRole;
           const inst = state.instances.find((i) => i.id === hitObj.userData.instanceId);
+          const underInst = this._pickVisibleInstanceAtPointer();
+          if (underInst && inst && underInst.id !== inst.id) {
+            this._gizmoFallbackInstId = underInst.id;
+          }
           if (inst && role === 'rotate') {
             const meshGroup = this.instanceMeshes.get(inst.id);
             if (meshGroup) {
@@ -1381,17 +1423,13 @@ export class SceneManager {
       }
 
       // 2. Check placed instances for selection + direct surface drag
-      const hits = this.raycaster.intersectObjects(this.instancesGroup.children, true);
-      if (hits.length > 0) {
-        const instId = hits[0].object.userData.instanceId;
-        const inst = state.instances.find((i) => i.id === instId);
-        if (inst) {
-          if (state.selectedInstanceId !== instId) {
-            state.selectedInstanceId = instId;
-            emit('selection-changed', instId);
-          }
-          this._beginInstanceDrag(inst);
+      const picked = this._pickVisibleInstanceAtPointer();
+      if (picked) {
+        if (state.selectedInstanceId !== picked.id || state.activeComponentId !== picked.componentId) {
+          state.selectedInstanceId = picked.id;
+          emit('selection-changed', picked.id);
         }
+        this._beginInstanceDrag(picked);
       }
     });
 
@@ -1529,13 +1567,18 @@ export class SceneManager {
     const finishDrag = () => {
       if (this._rotatingInstance) {
         const wasRotated = this._hasRotated;
+        const fallbackId = this._gizmoFallbackInstId;
         this._rotatingInstance = null;
         this._hasRotated = false;
+        this._gizmoFallbackInstId = null;
         this.controls.enabled = true;
         this.canvas.style.cursor = 'default';
         if (wasRotated) {
           emit('config-changed');
           emit('scene-changed', { rebuildHost: true });
+        } else if (fallbackId) {
+          state.selectedInstanceId = fallbackId;
+          emit('selection-changed', fallbackId);
         }
         return true;
       }
@@ -1543,9 +1586,11 @@ export class SceneManager {
       const draggedInst = this._draggingInstance;
       const wasDragged = this._hasDragged;
       const wasOffHost = this._dragOffHost;
+      const fallbackId = this._gizmoFallbackInstId;
       this._draggingInstance = null;
       this._hasDragged = false;
       this._dragOffHost = false;
+      this._gizmoFallbackInstId = null;
       this.controls.enabled = true;
       this.canvas.style.cursor = 'grab';
       const unusedGroupEl = document.querySelector('.scene-host-group.unused-group');
@@ -1554,6 +1599,9 @@ export class SceneManager {
         emit('move-instance-target', { instId: draggedInst.id, target: 'unused' });
       } else if (wasDragged) {
         emit('scene-changed', { rebuildHost: true });
+      } else if (fallbackId) {
+        state.selectedInstanceId = fallbackId;
+        emit('selection-changed', fallbackId);
       }
       return true;
     };

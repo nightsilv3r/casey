@@ -2675,6 +2675,11 @@ html, body {
   opacity: 0.55;
 }
 
+.scene-clear-btn:hover {
+  color: var(--md-sys-color-error);
+  background: rgba(224, 122, 159, 0.14);
+}
+
 .hidden {
   display: none !important;
 }

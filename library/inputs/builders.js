@@ -447,12 +447,12 @@ export function buildTactileButton(cfg, tokens) {
   const capH = cfg.params.capHeight ?? 6;
 
   const specs = {
-    tac_6x6:   { kind: 'tactile', pocket: 6.2, plungerR: 2.0, outer: Math.max(12.5, tokens.unitMm - 4.5), capR: 3.4 },
-    tac_12x12: { kind: 'tactile', pocket: 12.2, plungerR: 0, outer: Math.max(16.0, tokens.unitMm - 0.5), capR: 5.4 },
-    panel_12:  { kind: 'round', boreR: 6.15, outerR: Math.max(8.6, (tokens.unitMm - 0.5) / 2), capR: 5.5 },
-    panel_16:  { kind: 'round', boreR: 8.15, outerR: Math.max(10.6, (tokens.unitMm - 0.5) / 2 + 1.4), capR: 7.4 },
-    arcade_24: { kind: 'round', boreR: 12.15, outerR: 15.2, capR: 10.6 },
-    arcade_30: { kind: 'round', boreR: 15.15, outerR: 18.2, capR: 13.6 },
+    tac_6x6:   { kind: 'tactile', pocket: 6.55, plungerR: 2.15, outer: Math.max(12.5, tokens.unitMm - 4.5), capR: 3.4 },
+    tac_12x12: { kind: 'tactile', pocket: 12.55, plungerR: 0, outer: Math.max(16.0, tokens.unitMm - 0.5), capR: 5.4 },
+    panel_12:  { kind: 'round', boreR: 6.3, outerR: Math.max(8.8, (tokens.unitMm - 0.5) / 2), capR: 5.5 },
+    panel_16:  { kind: 'round', boreR: 8.3, outerR: Math.max(10.8, (tokens.unitMm - 0.5) / 2 + 1.4), capR: 7.4 },
+    arcade_24: { kind: 'round', boreR: 12.25, outerR: 15.2, capR: 10.6 },
+    arcade_30: { kind: 'round', boreR: 15.25, outerR: 18.2, capR: 13.6 },
   };
   const s = specs[sizeKey] ?? specs.tac_12x12;
 
@@ -639,13 +639,13 @@ export function buildGamepadDpad(cfg, tokens = {}) {
     }
   }
 
-  // Carve the 4× 6.2×6.2 mm tactile switch sockets straight down into the well floor + bottom pin exit slots
+  // Carve the 4× 6.55×6.55 mm tactile switch sockets straight down into the well floor + bottom pin exit slots
   for (const [sx, sz] of switchCenters) {
-    // Top-entry 6.2×6.2 mm tactile switch pocket (Y = cradleBotY + 1.2 .. wellFloorY + 0.5)
-    wellCuts.push(makeBox(6.2, cradleDepth - 0.6, 6.2, sx, cradleBotY + 1.2, sz));
+    // Top-entry 6.55×6.55 mm tactile switch pocket (Y = cradleBotY + 1.2 .. wellFloorY + 0.5)
+    wellCuts.push(makeBox(6.55, cradleDepth - 0.6, 6.55, sx, cradleBotY + 1.2, sz));
     // Bottom pin/wire exit slot through the floor of each switch pocket
-    wellCuts.push(makeBox(5.6, 2.4, 3.6, sx, cradleBotY - 0.5, sz));
-    wellCuts.push(makeBox(3.6, 2.4, 5.6, sx, cradleBotY - 0.5, sz));
+    wellCuts.push(makeBox(5.8, 2.4, 3.8, sx, cradleBotY - 0.5, sz));
+    wellCuts.push(makeBox(3.8, 2.4, 5.8, sx, cradleBotY - 0.5, sz));
   }
 
   let cradleSolid = csgSubtract(wellOuterBody, wellCuts);
@@ -861,5 +861,198 @@ export function buildRotaryPoti(cfg, tokens = {}) {
     });
   }
 
+  return parts;
+}
+
+/**
+ * Simple Switch Mount (Toggle 6 mm MTS-102, Mini Slide SS12D00, Rocker KCD1):
+ * Flush Y <= 0 by default with bold etched graphic grooves & underside body reliefs.
+ */
+export function buildSwitchMount(cfg, tokens = {}) {
+  const parts = [];
+  const type = cfg.variants?.switchType ?? 'toggle_6mm';
+  const showActuator = cfg.variants?.showActuator ?? true;
+  const bezelH = Math.max(0, cfg.params.bezelHeight ?? 0);
+  const isFlush = bezelH <= 0.01;
+  const skirtDepth = Math.max(2.5, cfg.skirtDepth ?? 3.0);
+  const cutDepth = Math.max(tokens.hostThickness ?? 6, skirtDepth) + 3.0;
+
+  if (type === 'toggle_6mm') {
+    // Classic MTS-102 mini toggle switch: Ø6.2 mm M6 bushing + 13.5×8.5 mm underside body relief
+    const boreR = 3.1;
+    const outerR = Math.max(7.2, ((tokens.unitMm || 19.05) - 2.5) / 2);
+    const collarR = isFlush ? Math.max(boreR + 1.4, outerR - 1.15) : outerR;
+    parts.push({
+      geometry: makeRing(collarR, boreR, 2.5 + bezelH, -2.5, 28),
+      colorSlot: cfg.colorSlot,
+      role: 'core',
+    });
+    parts.push({
+      geometry: makeCylinder(boreR, boreR, 4.5 + bezelH, 28, 0, -2.6, 0),
+      isHostCutout: true,
+      role: 'cutout',
+    });
+    parts.push({
+      geometry: makeBox(13.5, Math.max(2.0, cutDepth - 2.5), 8.5, 0, -cutDepth, 0),
+      isHostCutout: true,
+      role: 'cutout',
+    });
+    if (isFlush) {
+      parts.push({ geometry: makeCircleGroove(outerR, 1.05, 0.6, 36), isHostCutout: true });
+    }
+    if (showActuator) {
+      // Tilted toggle bat preview (excluded from STL export)
+      const bat = makeCylinder(1.2, 1.6, 10.5, 16, 0, bezelH, 0);
+      bat.rotateZ(0.32);
+      parts.push({
+        geometry: bat,
+        colorSlot: cfg.capColorSlot ?? 3,
+        previewOnly: true,
+        role: 'cap',
+      });
+    }
+    return parts;
+  }
+
+  if (type === 'slide_mini') {
+    // Classic SS12D00 3-pin mini slide switch: 6.2×2.4 mm actuator slot + 9.2×4.8 mm underside body pocket
+    const outerW = 14.5;
+    const outerD = 10.5;
+    const frameW = isFlush ? outerW - 2.2 : outerW;
+    const frameD = isFlush ? outerD - 2.2 : outerD;
+    const slotW = 6.2;
+    const slotD = 2.4;
+    parts.push({
+      geometry: makeRectFrame(frameW, frameD, slotW, slotD, 1.8 + bezelH, -1.8, 1.0),
+      colorSlot: cfg.colorSlot,
+      role: 'core',
+    });
+    parts.push({
+      geometry: makeBox(slotW, 3.6 + bezelH, slotD, 0, -1.9, 0),
+      isHostCutout: true,
+      role: 'cutout',
+    });
+    parts.push({
+      geometry: makeBox(9.2, Math.max(2.0, cutDepth - 1.8), 4.8, 0, -cutDepth, 0),
+      isHostCutout: true,
+      role: 'cutout',
+    });
+    if (isFlush) {
+      parts.push({ geometry: makeRectGroove(outerW, outerD, 1.05, 0.6, 1.2), isHostCutout: true });
+    }
+    if (showActuator) {
+      parts.push({
+        geometry: makeBox(2.2, 4.2, 2.0, -1.4, bezelH - 0.5, 0),
+        colorSlot: cfg.capColorSlot ?? 3,
+        previewOnly: true,
+        role: 'cap',
+      });
+    }
+    return parts;
+  }
+
+  if (type === 'slide_panel_15' || type === 'slide_panel_19') {
+    // 2-Hole Metal-Plate Panel-Mount Slide Switch:
+    //   - SS-12F15: 19.6×5.6 mm metal flange, 15.0 mm M2 hole pitch, 7.6×3.8 mm actuator slot
+    //   - 23 mm (G128 / SS-22F25): 23.0×7.0 mm metal flange, 19.0 mm M2 hole pitch, 9.5×4.4 mm slot
+    const is19 = type === 'slide_panel_19';
+    const holePitch = is19 ? 19.0 : 15.0;
+    const screwR = 1.1; // M2 through-hole (Ø2.2 mm clearance)
+    const slotW = is19 ? 9.5 : 7.6;
+    const slotD = is19 ? 4.4 : 3.8;
+    const plateW = is19 ? 23.8 : 20.2;
+    const plateD = is19 ? 7.6 : 6.4;
+    const outerW = is19 ? 28.4 : 24.4;
+    const outerD = is19 ? 12.6 : 11.4;
+    const frameW = isFlush ? outerW - 2.2 : outerW;
+    const frameD = isFlush ? outerD - 2.2 : outerD;
+    const lipT = 1.8;
+
+    let frame = makeRectFrame(frameW, frameD, slotW, slotD, lipT + bezelH, -lipT, 1.2);
+    const screwCutters = [-holePitch / 2, holePitch / 2].map((sx) =>
+      makeCylinder(screwR, screwR, lipT + bezelH + 2.0, 20, sx, -lipT - 1.0, 0)
+    );
+    frame = csgSubtract(frame, screwCutters);
+
+    parts.push({
+      geometry: frame,
+      colorSlot: cfg.colorSlot,
+      role: 'core',
+    });
+
+    // Actuator slot cutout through faceplate
+    parts.push({
+      geometry: makeBox(slotW, lipT + bezelH + 1.8, slotD, 0, -lipT - 0.1, 0),
+      isHostCutout: true,
+      role: 'cutout',
+    });
+
+    // 2× M2 screw through-holes (Schraubenlöcher) through faceplate + Host wall
+    for (const sx of [-holePitch / 2, holePitch / 2]) {
+      parts.push({
+        geometry: makeCylinder(screwR, screwR, cutDepth + bezelH + 2.0, 20, sx, -cutDepth, 0),
+        isHostCutout: true,
+        role: 'cutout',
+      });
+    }
+
+    // Underside metal mounting plate + switch body pocket (seats flush against bottom of 1.8 mm lip)
+    parts.push({
+      geometry: makeBox(plateW, Math.max(2.0, cutDepth - lipT), plateD, 0, -cutDepth, 0),
+      isHostCutout: true,
+      role: 'cutout',
+    });
+
+    if (isFlush) {
+      parts.push({ geometry: makeRectGroove(outerW, outerD, 1.05, 0.6, 1.4), isHostCutout: true });
+    }
+
+    if (showActuator) {
+      parts.push({
+        geometry: makeBox(is19 ? 3.8 : 3.0, 5.2, is19 ? 3.4 : 2.8, -(is19 ? 2.0 : 1.6), bezelH - 0.5, 0),
+        colorSlot: cfg.capColorSlot ?? 3,
+        previewOnly: true,
+        role: 'cap',
+      });
+    }
+    return parts;
+  }
+
+  // KCD1 Snap-In Mini Rocker Switch: exact 19.2 × 13.0 mm snap-in opening + 21.0 × 14.6 mm clip relief
+  const holeW = 19.2;
+  const holeD = 13.0;
+  const outerW = 24.4;
+  const outerD = 18.2;
+  const frameW = isFlush ? outerW - 2.2 : outerW;
+  const frameD = isFlush ? outerD - 2.2 : outerD;
+  const lipT = 2.0;
+  parts.push({
+    geometry: makeRectFrame(frameW, frameD, holeW, holeD, lipT + bezelH, -lipT, 1.4),
+    colorSlot: cfg.colorSlot,
+    role: 'core',
+  });
+  parts.push({
+    geometry: makeBox(holeW, lipT + bezelH + 1.5, holeD, 0, -lipT - 0.1, 0),
+    isHostCutout: true,
+    role: 'cutout',
+  });
+  parts.push({
+    geometry: makeBox(21.0, Math.max(2.0, cutDepth - lipT), 14.6, 0, -cutDepth, 0),
+    isHostCutout: true,
+    role: 'cutout',
+  });
+  if (isFlush) {
+    parts.push({ geometry: makeRectGroove(outerW, outerD, 1.05, 0.6, 1.6), isHostCutout: true });
+  }
+  if (showActuator) {
+    const rocker = makeBox(15.5, 4.5, 9.8, 0, bezelH - 1.2, 0);
+    rocker.rotateZ(0.20);
+    parts.push({
+      geometry: rocker,
+      colorSlot: cfg.capColorSlot ?? 3,
+      previewOnly: true,
+      role: 'cap',
+    });
+  }
   return parts;
 }

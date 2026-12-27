@@ -483,10 +483,35 @@ export function buildHostGeometry(host, tokens) {
     if (connType !== 'lip') {
       const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
       const bBottom = domeFloorY + 0.2;
-      const bTop = Math.min(radius - clampedWall - 1, bBottom + 7.2);
+      const innerR = Math.max(4, radius - clampedWall);
+      const safeOuterR = Math.max(4, radius - 0.55);
       for (const [bx, bz] of positions) {
+        const rBoss = Math.hypot(bx, bz);
+        const rEdge = rBoss + bossOuterR;
+        // Ceiling height of the inner dome above the boss center, clamped safely inside the outer sphere shell
+        const yInnerCenter = Math.sqrt(Math.max(0, innerR * innerR - rBoss * rBoss));
+        const yOuterSafe =
+          rEdge < safeOuterR
+            ? Math.sqrt(Math.max(0, safeOuterR * safeOuterR - rEdge * rEdge))
+            : bBottom + 4.5;
+        const bTop = Math.max(bBottom + 4.5, Math.min(yOuterSafe, yInnerCenter + clampedWall * 0.55));
         const boss = buildTopConnectorBoss(connType, bx, bz, bTop, bBottom, host);
         if (boss) geos.push(boss);
+
+        // Radial structural rib above the alignment lip zone (y >= domeFloorY + 2.8) fusing the boss solidly into the dome wall
+        const ribY0 = domeFloorY + 2.8;
+        const ribRTarget = Math.min(radius - clampedWall * 0.45, Math.sqrt(Math.max(0, safeOuterR * safeOuterR - ribY0 * ribY0)));
+        const ribLen = Math.max(0, ribRTarget - rBoss);
+        const ribH = Math.max(2.0, bTop - ribY0);
+        if (ribLen > 0.2 && ribH > 1.0) {
+          const ang = Math.atan2(bz, bx);
+          const rib = makeBox(ribLen + bossOuterR * 0.6, ribH, bossOuterR * 1.35, 0, ribY0, 0);
+          rib.translate((ribLen - bossOuterR * 0.3) / 2, 0, 0);
+          rib.rotateY(-ang);
+          rib.translate(bx, 0, bz);
+          geos.push(rib);
+        }
+
         const cav = buildTopConnectorCavity(connType, bx, bz, bTop, bBottom, host);
         if (cav) cavities.push(cav);
       }

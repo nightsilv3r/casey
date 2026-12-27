@@ -133,8 +133,8 @@ export function getComponentFootprint(compId, cfg) {
     };
     [fx, fz] = map[model] || [4, 3];
   } else if (compId === 'angled_wedge') {
-    fx = p.unitsX ?? 2;
-    fz = 1;
+    fx = p.unitsX ?? 3;
+    fz = p.unitsY ?? 1.5;
   } else if (compId === 'potentiometer' && p.travelMm !== undefined) {
     fx = 1;
     fz = Math.max(2, Math.round((p.travelMm + 14) / state.tokens.unitMm));

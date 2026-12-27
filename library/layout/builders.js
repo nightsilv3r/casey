@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { csgSubtract } from '../../js/csg-engine.js';
 import {
   extrudeVertical,
+  makeBox,
+  makeCylinder,
   mergeNormalized,
   roundedRectShape,
 } from '../../js/geometry-utils.js';
@@ -31,33 +34,108 @@ export function buildBlankTile(cfg, tokens) {
 }
 
 /**
- * Ergonomic Tenting Wedge:
- * Right-angled triangular riser extruded along width.
+ * Ergonomic Tenting Wedge / Wrist Rest / Lipped Stand:
+ * Supports Linear Ramp, Convex Wrist Rest, Concave Sculpted Cradle, & Lipped Stand,
+ * with configurable Width/Depth (U), Angle (°), Front Height, Edge Bevel,
+ * Hollow Underside, and Silicone Foot / 6×3 Magnet pockets!
  */
 export function buildAngledWedge(cfg, tokens) {
-  const ux = cfg.params.unitsX ?? 2;
-  const angleDeg = cfg.params.angleDeg ?? 12;
-  const skirtDepth = Math.max(0.5, cfg.skirtDepth ?? 2.0);
+  const ux = cfg.params.unitsX ?? 3;
+  const uy = cfg.params.unitsY ?? 1.5;
+  const angleDeg = THREE.MathUtils.clamp(cfg.params.angleDeg ?? 12, 2, 55);
+  const frontH = Math.max(1.5, cfg.params.frontHeight ?? 2.5);
+  const bevel = THREE.MathUtils.clamp(cfg.params.bevelMm ?? 1.0, 0, 3.0);
+  const profile = cfg.variants?.profile ?? 'ramp';
+  const footPockets = cfg.variants?.footPockets ?? 'none';
+  const hollow = Boolean(cfg.variants?.hollow);
+  const skirtDepth = Math.max(0, cfg.skirtDepth ?? 0.5);
   const gap = Math.max(0, tokens.gapMm ?? 0);
-  const w = Math.max(10, ux * tokens.unitMm + Math.max(0, ux - 1) * gap - 0.5);
-  const d = Math.max(14, tokens.unitMm - 0.5);
-  const rise = Math.tan((angleDeg * Math.PI) / 180) * d;
 
-  // Profile in YZ plane, extruded along X
+  const w = Math.max(12, ux * tokens.unitMm + Math.max(0, ux - 1) * gap - 0.5);
+  const d = Math.max(12, uy * tokens.unitMm + Math.max(0, uy - 1) * gap - 0.5);
+  const rise = Math.tan((angleDeg * Math.PI) / 180) * d;
+  const backH = frontH + rise;
+  const baseY = -skirtDepth;
+
+  // Profile in YZ plane (X in 2D shape -> Z after rotateY(PI/2): +d/2 = front, -d/2 = back)
   const shape = new THREE.Shape();
-  shape.moveTo(-d / 2, -skirtDepth);
-  shape.lineTo(d / 2, -skirtDepth);
-  shape.lineTo(d / 2, 1.5);
-  shape.lineTo(-d / 2, 1.5 + rise);
+  shape.moveTo(-d / 2, baseY);
+  shape.lineTo(d / 2, baseY);
+
+  if (profile === 'lipped') {
+    const lipH = Math.min(8, Math.max(3.5, frontH * 1.4));
+    const lipT = 3.2;
+    shape.lineTo(d / 2, frontH + lipH);
+    shape.lineTo(d / 2 - lipT, frontH + lipH);
+    shape.lineTo(d / 2 - lipT, frontH);
+    shape.lineTo(-d / 2, backH);
+  } else if (profile === 'wrist') {
+    // Smooth ergonomic convex arch for palm/wrist support
+    shape.lineTo(d / 2, frontH);
+    const archPeakY = (frontH + backH) / 2 + Math.min(7, d * 0.14);
+    shape.quadraticCurveTo(0, archPeakY, -d / 2, backH);
+  } else if (profile === 'dish') {
+    // Subtle ergonomic concave cradle scoop
+    shape.lineTo(d / 2, frontH + 1.5);
+    const dishMidY = Math.max(frontH * 0.65, (frontH + backH) / 2 - Math.min(4.5, d * 0.09));
+    shape.quadraticCurveTo(0, dishMidY, -d / 2, backH);
+  } else {
+    // Clean Linear Ramp
+    shape.lineTo(d / 2, frontH);
+    shape.lineTo(-d / 2, backH);
+  }
   shape.closePath();
 
-  const g = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
-  g.translate(0, 0, -w / 2);
+  const clampedBevel = Math.min(bevel, frontH * 0.4, w * 0.15, d * 0.15);
+  const extrudeDepth = Math.max(2, w - clampedBevel * 2);
+  let g = new THREE.ExtrudeGeometry(shape, {
+    depth: extrudeDepth,
+    bevelEnabled: clampedBevel > 0.05,
+    bevelThickness: clampedBevel,
+    bevelSize: clampedBevel,
+    bevelSegments: 2,
+    curveSegments: 20,
+  });
+  g.translate(0, 0, -extrudeDepth / 2);
   g.rotateY(Math.PI / 2);
+  g = mergeNormalized([g]);
+
+  // Optional underside hollowing & silicone foot / magnet pockets
+  const cuts = [];
+  if (hollow && w > 18 && d > 16 && backH > 5.5) {
+    const wall = 3.2;
+    const cavH = Math.max(2.0, (frontH + backH) * 0.42 - 2.0);
+    cuts.push(makeBox(w - wall * 2, cavH + 1.0, d - wall * 2, 0, baseY - 0.5, 0));
+  }
+
+  if (footPockets !== 'none') {
+    const isMag = footPockets === 'magnets_6x3';
+    const pR = isMag ? 3.1 : 4.1;
+    const pH = isMag ? 3.2 : 1.6;
+    const ox = Math.max(0, w / 2 - pR - 2.8);
+    const oz = Math.max(0, d / 2 - pR - 2.8);
+    const pts =
+      oz > pR + 1.5
+        ? [
+            [-ox, -oz],
+            [ox, -oz],
+            [-ox, oz],
+            [ox, oz],
+          ]
+        : [
+            [-ox, 0],
+            [ox, 0],
+          ];
+    for (const [px, pz] of pts) {
+      cuts.push(makeCylinder(pR, pR, pH + 0.6, 24, px, baseY - 0.6, pz));
+    }
+  }
+
+  const finalGeo = cuts.length > 0 ? csgSubtract(g, cuts) : g;
 
   return [
     {
-      geometry: mergeNormalized([g]),
+      geometry: finalGeo,
       colorSlot: cfg.colorSlot,
       role: 'core',
     },

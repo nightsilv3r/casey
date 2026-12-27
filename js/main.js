@@ -282,10 +282,14 @@ async function init() {
     if (instId) {
       const inst = state.instances.find((i) => i.id === instId);
       if (inst) {
+        state.draftHost = null;
+        state.placingMode = false;
         state.activeComponentId = inst.componentId;
         state.config = structuredClone(inst.config);
+        ui.setDetailPanelOpen(true);
         ui.renderLibrary();
         ui.renderConfigurator();
+        ui.renderPlacementBanner();
         preview.updatePreview();
       }
     }

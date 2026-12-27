@@ -30,15 +30,26 @@ export function buildPrintPlateItems(sceneManager, options = {}) {
     return g;
   };
 
-  // Helper for detached caps/knobs/diffusers: strip the curved-dome / side-wall surface tilt
-  // so every cap lays strictly upright (+Y) and flat at Z = 0 on the Print Bed!
+  // Helper for detached caps/knobs/diffusers: strip BOTH the curved-dome / side-wall surface normal
+  // AND any manual X-tilt so every cap lays strictly upright (+Y) and flat at Z = 0 on the Print Bed!
   const cloneUprightCapGeo = (mesh, instRoot) => {
     mesh.updateWorldMatrix(true, false);
     const g = normalizeGeometry(mesh.geometry);
     if (instRoot) {
-      instRoot.updateWorldMatrix(true, false);
-      const localToInst = new THREE.Matrix4().copy(instRoot.matrixWorld).invert().multiply(mesh.matrixWorld);
-      g.applyMatrix4(localToInst);
+      // Walk up from mesh to instRoot's child (`inner`), applying any mesh-local transform
+      // while stripping instRoot's Dome surface quaternion AND inner's X-tilt.
+      const inner = instRoot.children?.[0];
+      if (inner && mesh.parent === inner) {
+        mesh.updateMatrix();
+        g.applyMatrix4(mesh.matrix);
+        if (inner.rotation && inner.rotation.y) {
+          g.rotateY(inner.rotation.y);
+        }
+      } else {
+        instRoot.updateWorldMatrix(true, false);
+        const localToInst = new THREE.Matrix4().copy(instRoot.matrixWorld).invert().multiply(mesh.matrixWorld);
+        g.applyMatrix4(localToInst);
+      }
     } else {
       g.applyMatrix4(mesh.matrixWorld);
     }
@@ -119,11 +130,15 @@ export function buildPrintPlateItems(sceneManager, options = {}) {
     });
   }
   if (bottomParts.length > 0) {
+    // For >50% Sphere Dome, the lower bowl's flat equator rim is at its top (+Y) and curved pole at -Y,
+    // so auto-flip it 180° onto its flat equator rim for printable Print Bed orientation!
+    const isLowerSphereBowl =
+      state.host.shape === 'sphere' && (state.host.sphereHeightPct ?? 50) > 50.5;
     rawItems.push({
       name: 'Bottom Part',
       slug: 'bottom-part',
       parts: bottomParts,
-      flip: flipBottom,
+      flip: isLowerSphereBowl ? !flipBottom : flipBottom,
     });
   }
   for (const cap of detachedCaps) {
@@ -141,29 +156,60 @@ export function buildPrintPlateItems(sceneManager, options = {}) {
 
     const mergedParts = [];
     for (const [slot, geos] of bySlot.entries()) {
-      // Use watertight Manifold CSG union when fusing overlapping parts (e.g. Deckel + MX sockets)
-      // so exported STLs/3MFs are single-shell manifold solids with zero coplanar missing faces!
-      let m;
-      if (isManifoldActive() && geos.length > 1) {
-        m = csgUnion(geos);
+      const validGeos = geos.filter((g) => g?.attributes?.position?.count > 0);
+      if (validGeos.length === 0) continue;
+
+      // Use watertight Manifold CSG union when fusing overlapping parts (e.g. Dome + MX sockets),
+      // with a safe fallback to mergeNormalized if curved-surface CSG ever fails or returns empty!
+      let m = null;
+      if (isManifoldActive() && validGeos.length > 1) {
+        const backups = validGeos.map((g) => g.clone());
+        try {
+          const candidate = csgUnion(validGeos);
+          candidate.computeBoundingBox();
+          const b = candidate.boundingBox;
+          if (
+            candidate.attributes?.position?.count > 0 &&
+            b &&
+            Number.isFinite(b.min.x) &&
+            Number.isFinite(b.min.y) &&
+            Number.isFinite(b.max.y)
+          ) {
+            m = candidate;
+            backups.forEach((g) => g.dispose());
+          } else {
+            candidate.dispose();
+            m = mergeNormalized(backups);
+            backups.forEach((g) => g.dispose());
+          }
+        } catch (err) {
+          console.warn('Print Bed CSG union fallback to mergeNormalized:', err);
+          m = mergeNormalized(backups);
+          backups.forEach((g) => g.dispose());
+        }
       } else {
-        m = mergeNormalized(geos);
-        geos.forEach((g) => g.dispose());
+        m = mergeNormalized(validGeos);
+        validGeos.forEach((g) => g.dispose());
       }
+      if (!m || !m.attributes?.position?.count) continue;
       if (item.flip) {
         m.rotateX(Math.PI);
       }
       mergedParts.push({ geometry: m, colorSlot: slot });
     }
 
+    if (mergedParts.length === 0) return null;
+
     // Compute combined bounding box of this independent body
     const box = new THREE.Box3();
     const tmpBox = new THREE.Box3();
     for (const p of mergedParts) {
       p.geometry.computeBoundingBox();
+      if (!p.geometry.boundingBox || p.geometry.boundingBox.isEmpty()) continue;
       tmpBox.copy(p.geometry.boundingBox);
       box.union(tmpBox);
     }
+    if (box.isEmpty() || !Number.isFinite(box.min.y)) return null;
 
     const center = new THREE.Vector3();
     const size = new THREE.Vector3();
@@ -181,7 +227,7 @@ export function buildPrintPlateItems(sceneManager, options = {}) {
       parts: mergedParts,
       size: [size.x, size.y, size.z],
     };
-  });
+  }).filter(Boolean);
 
   // 3. Shelf-pack all bodies cleanly side-by-side on a 256×256 mm build plate
   const maxRowWidth = 230;

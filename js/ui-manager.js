@@ -19,6 +19,7 @@ const COMP_ICONS = {
   rotary_encoder: 'tune',
   rotary_poti: 'speed',
   tactile_button: 'radio_button_checked',
+  switch_mount: 'toggle_on',
   gamepad_dpad: 'gamepad',
   potentiometer: 'linear_scale',
   ultrasonic_hcsr04: 'sensors',
@@ -423,37 +424,95 @@ export class UIManager {
     this.el.configTitle.textContent = def.name;
     this.el.configDesc.textContent = def.description;
 
-    // Variants
-    const variants = def.variants || [];
-    this.el.variantsSection.classList.toggle('hidden', variants.length === 0);
+    // Helper: evaluate optional manifest `showWhen` contextual visibility rules
+    const matchesShowWhen = (rule) => {
+      if (!rule || typeof rule !== 'object') return true;
+      for (const [k, expected] of Object.entries(rule)) {
+        const actual = state.config.variants[k];
+        if (expected && typeof expected === 'object' && !Array.isArray(expected)) {
+          if ('not' in expected && actual === expected.not) return false;
+        } else if (Array.isArray(expected)) {
+          if (!expected.includes(actual)) return false;
+        } else if (actual !== expected) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    // Variants (auto M3 Segmented Button for 2-3 short choices, M3 Dropdown for 4+, M3 Switch for booleans)
+    const allVariants = def.variants || [];
+    const visibleVariants = allVariants.filter(
+      (v) => v.type !== 'hidden' && !(def.id === 'icon_decal' && v.id === 'iconKind') && matchesShowWhen(v.showWhen)
+    );
+    const hasCapIcon =
+      (def.id === 'mx_key' && (state.config.variants.keycap ?? 'dsa') !== 'none') ||
+      (def.id === 'rotary_encoder' && (state.config.variants.knob ?? 'knurled') !== 'none');
+    this.el.variantsSection.classList.toggle(
+      'hidden',
+      visibleVariants.length === 0 && !hasCapIcon && def.id !== 'icon_decal'
+    );
     this.el.variantsContainer.innerHTML = '';
+
     // Special M3 Searchable Material Icon & Emoji Picker for icon_decal
     if (def.id === 'icon_decal') {
       this._renderIconEmojiPicker();
     }
 
-    for (const v of variants) {
-      if (v.type === 'hidden') continue;
-      if (def.id === 'icon_decal' && v.id === 'iconKind') continue;
-      const row = document.createElement('div');
-      row.className = 'param-row';
-      const label = document.createElement('label');
-      label.textContent = v.label;
-
+    for (const v of visibleVariants) {
       if (v.type === 'select') {
+        const opts = v.options || [];
+        const curVal = state.config.variants[v.id] ?? v.default;
+        const maxLabelLen = Math.max(0, ...opts.map((o) => String(o.label || '').length));
+        const useSegmented = opts.length >= 2 && opts.length <= 3 && maxLabelLen <= 14;
+
+        if (useSegmented) {
+          const segRow = document.createElement('div');
+          segRow.className = 'param-row conn-toggle-row';
+          const lbl = document.createElement('label');
+          lbl.textContent = v.label;
+          const seg = document.createElement('div');
+          seg.className = 'segmented';
+          seg.style.width = '100%';
+          seg.style.display = 'grid';
+          seg.style.gridTemplateColumns = `repeat(${opts.length}, 1fr)`;
+          for (const opt of opts) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = `seg-btn ${curVal === opt.value ? 'active' : ''}`;
+            b.textContent = opt.label;
+            b.addEventListener('click', () => {
+              if (state.config.variants[v.id] === opt.value) return;
+              state.config.variants[v.id] = opt.value;
+              this.renderConfigurator();
+              emit('config-changed');
+            });
+            seg.appendChild(b);
+          }
+          segRow.append(lbl, seg);
+          this.el.variantsContainer.appendChild(segRow);
+          continue;
+        }
+
+        const row = document.createElement('div');
+        row.className = 'param-row';
+        const label = document.createElement('label');
+        label.textContent = v.label;
         const sel = document.createElement('select');
-        for (const opt of v.options) {
+        for (const opt of opts) {
           const o = document.createElement('option');
           o.value = opt.value;
           o.textContent = opt.label;
-          o.selected = state.config.variants[v.id] === opt.value;
+          o.selected = curVal === opt.value;
           sel.appendChild(o);
         }
         sel.addEventListener('change', () => {
           state.config.variants[v.id] = sel.value;
+          this.renderConfigurator();
           emit('config-changed');
         });
         row.append(label, sel);
+        this.el.variantsContainer.appendChild(row);
       } else if (v.type === 'checkbox') {
         const switchRow = document.createElement('label');
         switchRow.className = 'param-row param-switch-row';
@@ -467,6 +526,7 @@ export class UIManager {
         chk.checked = Boolean(state.config.variants[v.id]);
         chk.addEventListener('change', () => {
           state.config.variants[v.id] = chk.checked;
+          this.renderConfigurator();
           emit('config-changed');
         });
         const track = document.createElement('span');
@@ -475,18 +535,16 @@ export class UIManager {
         switchWrap.append(chk, track);
         switchRow.append(textSpan, switchWrap);
         this.el.variantsContainer.appendChild(switchRow);
-        continue;
       }
-      this.el.variantsContainer.appendChild(row);
     }
 
-    // Optional Cap / Knob Icon Etching or Extrusion Picker on MX Keys & Rotary Encoders
-    if (def.id === 'mx_key' || def.id === 'rotary_encoder') {
+    // Optional Cap / Knob Icon Etching or Extrusion Picker on MX Keys & Rotary Encoders (only when cap/knob is enabled)
+    if (hasCapIcon) {
       this._renderCapIconPicker(def.id === 'rotary_encoder' ? 'Knob Icon' : 'Keycap Icon');
     }
 
-    // Parameters -> Material Design 3 Sliders with synced numeric value pills
-    const params = def.params || [];
+    // Parameters -> Material Design 3 Sliders with synced numeric value pills (filtered by showWhen)
+    const params = (def.params || []).filter((p) => matchesShowWhen(p.showWhen));
     this.el.paramsSection.classList.toggle('hidden', params.length === 0);
     this.el.paramsContainer.innerHTML = '';
     for (const p of params) {
@@ -1599,6 +1657,7 @@ return { host, tokens };`;
       icon,
       visible,
       onToggleVisible,
+      onClearAll = null,
       children,
       focusPart,
       isUnusedGroup = false,
@@ -1645,6 +1704,18 @@ return { host, tokens };`;
           onToggleVisible();
         });
         trailing.appendChild(visBtn);
+      }
+
+      if (onClearAll && children.length > 0) {
+        const clearBtn = document.createElement('button');
+        clearBtn.className = 'scene-vis-btn scene-clear-btn';
+        clearBtn.title = `Clear all ${children.length} unused parts`;
+        clearBtn.innerHTML = '<span class="ms">delete_sweep</span>';
+        clearBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onClearAll();
+        });
+        trailing.appendChild(clearBtn);
       }
 
       if (children.length > 0) {
@@ -1759,6 +1830,17 @@ return { host, tokens };`;
         icon: 'inventory_2',
         visible: true,
         onToggleVisible: null,
+        onClearAll: () => {
+          const count = unusedChildren.length;
+          if (count === 0) return;
+          const removedIds = new Set(unusedChildren.map((i) => i.id));
+          state.instances = state.instances.filter((i) => i.target !== 'unused');
+          if (state.selectedInstanceId && removedIds.has(state.selectedInstanceId)) {
+            state.selectedInstanceId = null;
+          }
+          emit('scene-changed', { rebuildHost: false });
+          this.showToast(`Cleared ${count} unused ${count === 1 ? 'part' : 'parts'}`);
+        },
         children: unusedChildren,
         focusPart: null,
         isUnusedGroup: true,

@@ -17,6 +17,7 @@ import {
   buildPotentiometer,
   buildRotaryEncoder,
   buildRotaryPoti,
+  buildSwitchMount,
   buildTactileButton,
 } from '../library/inputs/builders.js';
 import { buildCameraModule, buildIrSensor, buildUltrasonicHcsr04 } from '../library/sensors/builders.js';
@@ -38,6 +39,7 @@ const BUILDERS = {
   rotary_encoder: buildRotaryEncoder,
   rotary_poti: buildRotaryPoti,
   tactile_button: buildTactileButton,
+  switch_mount: buildSwitchMount,
   gamepad_dpad: buildGamepadDpad,
   potentiometer: buildPotentiometer,
   ultrasonic_hcsr04: buildUltrasonicHcsr04,
