@@ -257,6 +257,19 @@ async function init() {
     }
   });
 
+  on('host-selected-in-scene', () => {
+    const hostCompId = `host_${state.host.shape}`;
+    state.draftHost = null;
+    state.placingMode = false;
+    state.activeComponentId = hostCompId;
+    ui.setDetailPanelOpen(true);
+    ui.renderLibrary();
+    ui.renderConfigurator();
+    ui.renderPlacementBanner();
+    ui.renderSceneOutliner();
+    preview.updatePreview();
+  });
+
   on('move-instance-target', ({ instId, target }) => {
     const moved = scene.moveInstanceToTarget(instId, target);
     if (moved) {
@@ -324,6 +337,7 @@ async function init() {
       wallsOn: 'bottom',
       depth: 18.0,
       wall: 2.4,
+      lidClearance: 0.45,
       connectorType: 'magnets',
       magnetPreset: '6x3',
       screwPreset: 'm3',
@@ -332,13 +346,7 @@ async function init() {
       showBottomPlate: true,
       colorSlot: 1,
     });
-    const defaultColors = ['#ecc726', '#d8e4d8', '#7c2e4d', '#384241'];
-    state.filaments.forEach((f, idx) => {
-      if (defaultColors[idx]) f.color = defaultColors[idx];
-    });
     state.activeComponentId = 'host_square';
-    ui.renderFilamentBar();
-    ui.renderColorSlotPicker();
     ui.renderLibrary();
     ui.renderConfigurator();
     ui.syncHostToolbar();
@@ -611,14 +619,15 @@ function generateRandomPad(ui, silent = false) {
   const gap = Math.max(0, state.tokens.gapMm ?? 0);
   const pitch = u + gap;
 
-  // Curated 3D-printable hardware colorways (strict 2-Neutral + 2-Hue color-theory balance from Casey's outfit)
+  // Always use the exact 4 canonical Casey filaments (#ecc726, #d8e4d8, #7c2e4d, #384241) —
+  // Surprise Me & startup permute which slot (S1-S4) gets which color with guaranteed high legend contrast!
   const COLORWAYS = [
-    { name: 'Casey Electabuzz', colors: ['#ecc726', '#d8e4d8', '#7c2e4d', '#384241'] },
-    { name: 'Electabuzz Stripes', colors: ['#ecc726', '#d8e4d8', '#384241', '#765f98'] },
-    { name: 'Chikorita Mint', colors: ['#a2d1bd', '#d8e4d8', '#384241', '#7c2e4d'] },
-    { name: 'Casey Violet', colors: ['#b89ed4', '#d8e4d8', '#ecc726', '#384241'] },
-    { name: 'Sneaker Berry', colors: ['#7c2e4d', '#d8e4d8', '#ecc726', '#384241'] },
-    { name: 'Cap Slate', colors: ['#6f7d7c', '#d8e4d8', '#ecc726', '#765f98'] },
+    { name: 'Gold · Chalk · Berry · Charcoal', colors: ['#ecc726', '#d8e4d8', '#7c2e4d', '#384241'] },
+    { name: 'Gold · Charcoal · Berry · Chalk', colors: ['#ecc726', '#384241', '#7c2e4d', '#d8e4d8'] },
+    { name: 'Berry · Chalk · Gold · Charcoal', colors: ['#7c2e4d', '#d8e4d8', '#ecc726', '#384241'] },
+    { name: 'Berry · Charcoal · Gold · Chalk', colors: ['#7c2e4d', '#384241', '#ecc726', '#d8e4d8'] },
+    { name: 'Charcoal · Chalk · Gold · Berry', colors: ['#384241', '#d8e4d8', '#ecc726', '#7c2e4d'] },
+    { name: 'Chalk · Charcoal · Berry · Gold', colors: ['#d8e4d8', '#384241', '#7c2e4d', '#ecc726'] },
   ];
   // Pick freely across all Casey colorways both on initial load and on Surprise Me clicks
   const colorway = pick(COLORWAYS);
@@ -628,43 +637,30 @@ function generateRandomPad(ui, silent = false) {
   ui.renderFilamentBar();
   ui.renderColorSlotPicker();
 
-  const shapes = rules.host.shapes || ['square', 'circle', 'cube', 'sphere'];
+  const shapes = ['square', 'circle', 'cube'];
   const pool = !silent && shapes.length > 1 ? shapes.filter((s) => s !== state.host.shape) : shapes;
   const shape = pick(pool);
 
-  const squareArchetype = pick(['mixer', 'display_deck', 'sensor_pod', 'macro_pad']);
-  let cols = shape === 'cube' ? randInt(3, 4) : randInt(rules.host.cols.min, rules.host.cols.max);
-  let rows = shape === 'cube' ? randInt(3, 4) : randInt(rules.host.rows.min, rules.host.rows.max);
-  if (shape === 'square' && squareArchetype === 'mixer') {
-    cols = randInt(4, 6);
-    rows = randInt(3, 4);
-  } else if (shape === 'square' && squareArchetype === 'display_deck') {
-    cols = randInt(5, 6);
-    rows = randInt(3, 4);
-  } else if (shape === 'square' && squareArchetype === 'sensor_pod') {
-    cols = randInt(3, 5);
-    rows = randInt(2, 3);
-  } else if (shape === 'square' && squareArchetype === 'macro_pad') {
-    cols = randInt(3, 4);
-    rows = randInt(2, 3);
-  }
-
-  const heightU = 3;
-  const diameterU = randInt(rules.host.diameterU?.min ?? 4, rules.host.diameterU?.max ?? 5);
+  // Truly random Host parameters within sensible 3D-printable hardware bounds
+  const cols = shape === 'cube' ? randInt(3, 4) : randInt(3, 6);
+  const rows = shape === 'cube' ? randInt(3, 4) : randInt(2, 4);
+  const heightU = randInt(2, 4);
+  const diameterU = randInt(4, 6);
 
   state.host.shape = shape;
   state.host.cols = cols;
   state.host.rows = rows;
   state.host.heightU = heightU;
   state.host.diameterU = diameterU;
-  state.host.sphereHeightPct = shape === 'sphere' ? pick([45, 50, 50, 60]) : 50;
-  state.host.thickness = rules.host.thicknessMm ?? 4.0;
-  state.host.boxMode = rules.host.boxMode ?? true;
-  state.host.depth = randInt(rules.host.depthMm.min, rules.host.depthMm.max);
-  state.host.wall = rules.host.wallMm ?? 2.4;
-  state.host.cornerRadius = randStep(rules.host.cornerRadiusMm.min, rules.host.cornerRadiusMm.max, 0.5);
-  state.host.connectorType = pick(rules.host.connectorTypes);
-  state.host.magnetPreset = pick(rules.host.magnetPresets);
+  state.host.sphereHeightPct = shape === 'sphere' ? pick([40, 50, 50, 60, 70]) : 50;
+  state.host.thickness = pick([3.5, 4.0, 4.5]);
+  state.host.boxMode = true;
+  state.host.depth = randInt(16, 24);
+  state.host.wall = pick([2.2, 2.4, 2.8]);
+  state.host.cornerRadius = randStep(1.5, 6.0, 0.5);
+  state.host.connectorType = pick(['magnets', 'magnets', 'screws']);
+  state.host.magnetPreset = pick(['5x2', '6x2', '6x3']);
+  state.host.screwPreset = pick(['m2_5', 'm3']);
   state.host.showTopShell = true;
   state.host.showBottomPlate = true;
   state.host.wallsOn = 'bottom';
@@ -687,12 +683,12 @@ function generateRandomPad(ui, silent = false) {
   });
 
   const instances = [];
-  const keycapStyle = pick(rules.layout.keycapStyles);
-  const knobStyle = pick(rules.layout.knobStyles);
+  const keycapStyle = pick(['dsa', 'cherry', 'dome', 'typewriter']);
+  const knobStyle = pick(['knurled', 'smooth']);
   const padIconStyle = Math.random() < 0.65 ? 'etch' : 'extrude';
   const legendMode = pick(['material', 'material', 'emoji', 'text']);
-  const legendFont = pick(['Roboto Flex', 'Space Grotesk', 'Orbitron', 'Roboto Mono']);
-  const knobIcons = ['volume_up', 'tune', 'mic', 'light_mode'];
+  const legendFont = pick(['Roboto Flex', 'Space Grotesk', 'Orbitron', 'Roboto Mono', 'Playfair Display']);
+  const knobIcons = ['volume_up', 'tune', 'mic', 'light_mode', 'speed', 'graphic_eq'];
   const keyIconPool = [
     'play_arrow', 'pause', 'skip_next', 'skip_previous', 'mic_off', 'videocam',
     'bolt', 'music_note', 'photo_camera', 'terminal', 'favorite', 'star',
@@ -709,15 +705,331 @@ function generateRandomPad(ui, silent = false) {
     return { kind: 'material', val: keyIconPool[i % keyIconPool.length] };
   };
 
+  // Factory for diverse random 1x1 components
+  const makeRandom1x1 = (pos, normal, isAccent = false) => {
+    const roll = Math.random();
+    if (roll < 0.44) {
+      const leg = nextKeyLegend();
+      return {
+        id: genInstanceId(),
+        componentId: 'mx_key',
+        target: 'host',
+        position: pos,
+        normal,
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: isAccent ? 3 : 2,
+          variants: {
+            keycap: keycapStyle,
+            hollowSkirt: true,
+            previewOnlyCap: false,
+            capIconKind: leg.kind,
+            capIconValue: leg.val,
+            capIconFont: leg.font || legendFont,
+            capIconStyle: padIconStyle,
+            capIconColorSlot: isAccent ? 1 : 4,
+          },
+          params: { keyUnitsX: 1, bezelHeight: 0 },
+        }),
+      };
+    }
+    if (roll < 0.62) {
+      return {
+        id: genInstanceId(),
+        componentId: 'rotary_encoder',
+        target: 'host',
+        position: pos,
+        normal,
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: {
+            knob: knobStyle,
+            shaftType: 'd_shaft',
+            previewOnlyKnob: false,
+            capIconKind: legendMode === 'text' ? 'text' : 'material',
+            capIconValue: legendMode === 'text' ? 'VOL' : pick(knobIcons),
+            capIconFont: legendFont,
+            capIconStyle: padIconStyle,
+            capIconColorSlot: 1,
+          },
+          params: { knobDiameter: randInt(14, 17), knobHeight: randInt(11, 16) },
+        }),
+      };
+    }
+    if (roll < 0.78) {
+      const btnSz = pick(['tac_6x6', 'tac_12x12', 'panel_12', 'panel_16']);
+      return {
+        id: genInstanceId(),
+        componentId: 'tactile_button',
+        target: 'host',
+        position: pos,
+        normal,
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: isAccent ? 3 : 2,
+          variants: { buttonSize: btnSz, capShape: pick(['none', 'round', 'square']) },
+          params: { capHeight: randStep(4, 7, 0.5) },
+        }),
+      };
+    }
+    if (roll < 0.88) {
+      return {
+        id: genInstanceId(),
+        componentId: 'led_bezel',
+        target: 'host',
+        position: pos,
+        normal,
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: pick([3, 4]),
+          variants: { diffuser: 'dome' },
+          params: { ledDia: 5.2 },
+        }),
+      };
+    }
+    if (roll < 0.94) {
+      const leg = nextKeyLegend();
+      return {
+        id: genInstanceId(),
+        componentId: 'icon_decal',
+        target: 'host',
+        position: pos,
+        normal,
+        config: baseCfg({
+          colorSlot: 4,
+          variants: {
+            kind: leg.kind,
+            style: padIconStyle,
+            iconName: leg.kind === 'material' ? leg.val : 'bolt',
+            emojiValue: leg.kind === 'emoji' ? leg.val : '⚡',
+            textValue: leg.kind === 'text' ? leg.val : 'GO',
+            textFont: legendFont,
+          },
+          params: { sizeMm: 12, depthMm: 0.9 },
+        }),
+      };
+    }
+    return {
+      id: genInstanceId(),
+      componentId: 'ir_sensor',
+      target: 'host',
+      position: pos,
+      normal,
+      config: baseCfg({
+        colorSlot: 1,
+        params: { apertureDia: 5.2, shroudHeight: 0 },
+      }),
+    };
+  };
+
+  // Generic 2D occupancy-grid packer for any rectangular face (zero overlaps guaranteed!)
+  const populateRectFace = (gCols, gRows, cellToPos, normal, maxHeroes = 2) => {
+    const occ = Array.from({ length: gCols }, () => Array(gRows).fill(false));
+    const canFit = (c, r, w, h) => {
+      if (c < 0 || r < 0 || c + w > gCols || r + h > gRows) return false;
+      for (let x = c; x < c + w; x++) {
+        for (let y = r; y < r + h; y++) {
+          if (occ[x][y]) return false;
+        }
+      }
+      return true;
+    };
+    const mark = (c, r, w, h) => {
+      for (let x = c; x < c + w; x++) {
+        for (let y = r; y < r + h; y++) occ[x][y] = true;
+      }
+    };
+    const tryPlaceRandom = (w, h, buildFn) => {
+      const candidates = [];
+      for (let c = 0; c <= gCols - w; c++) {
+        for (let r = 0; r <= gRows - h; r++) {
+          if (canFit(c, r, w, h)) candidates.push([c, r]);
+        }
+      }
+      if (candidates.length === 0) return false;
+      const [c, r] = pick(candidates);
+      mark(c, r, w, h);
+      const pos = cellToPos(c + (w - 1) / 2, r + (h - 1) / 2);
+      instances.push(buildFn(pos));
+      return true;
+    };
+
+    const heroBuilders = [
+      () =>
+        tryPlaceRandom(2, 2, (pos) => ({
+          id: genInstanceId(),
+          componentId: 'gamepad_dpad',
+          target: 'host',
+          position: pos,
+          normal,
+          config: baseCfg({
+            colorSlot: 1,
+            capColorSlot: 3,
+            variants: { dpadStyle: pick(['cross', 'disc']), headerFit: 'press_fit' },
+            params: { dpadSize: randInt(24, 28), armWidth: 8.4, capHeight: 4.2 },
+          }),
+        })),
+      () =>
+        tryPlaceRandom(3, 2, (pos) => ({
+          id: genInstanceId(),
+          componentId: 'tft_display',
+          target: 'host',
+          position: pos,
+          normal,
+          config: baseCfg({
+            colorSlot: 1,
+            variants: { model: 'st7735_18', showScreen: true },
+            params: { bezelHeight: 0, borderWidth: 2.2 },
+          }),
+        })),
+      () =>
+        tryPlaceRandom(4, 3, (pos) => ({
+          id: genInstanceId(),
+          componentId: 'tft_display',
+          target: 'host',
+          position: pos,
+          normal,
+          config: baseCfg({
+            colorSlot: 1,
+            variants: { model: 'ili9341_28', showScreen: true },
+            params: { bezelHeight: 0, borderWidth: 2.4 },
+          }),
+        })),
+      () =>
+        tryPlaceRandom(2, 2, (pos) => ({
+          id: genInstanceId(),
+          componentId: 'tft_display',
+          target: 'host',
+          position: pos,
+          normal,
+          config: baseCfg({
+            colorSlot: 1,
+            variants: { model: 'gc9a01_128', showScreen: true },
+            params: { bezelHeight: 0, borderWidth: 2.2 },
+          }),
+        })),
+      () =>
+        tryPlaceRandom(2, 2, (pos) => ({
+          id: genInstanceId(),
+          componentId: 'oled_096',
+          target: 'host',
+          position: pos,
+          normal,
+          config: baseCfg({
+            colorSlot: 1,
+            variants: { showScreen: true },
+            params: { bezelHeight: 0 },
+          }),
+        })),
+      () =>
+        tryPlaceRandom(1, 3, (pos) => ({
+          id: genInstanceId(),
+          componentId: 'potentiometer',
+          target: 'host',
+          position: pos,
+          normal,
+          config: baseCfg({
+            colorSlot: 1,
+            capColorSlot: 3,
+            variants: { faderCap: 'concave' },
+            params: { travelMm: 45 },
+          }),
+        })),
+      () =>
+        tryPlaceRandom(2, 2, (pos) => ({
+          id: genInstanceId(),
+          componentId: 'tactile_button',
+          target: 'host',
+          position: pos,
+          normal,
+          config: baseCfg({
+            colorSlot: 1,
+            capColorSlot: 3,
+            variants: { buttonSize: pick(['arcade_24', 'arcade_30']), capShape: 'round' },
+            params: { capHeight: 5.5 },
+          }),
+        })),
+      () =>
+        tryPlaceRandom(3, 1, (pos) => ({
+          id: genInstanceId(),
+          componentId: 'ultrasonic_hcsr04',
+          target: 'host',
+          position: pos,
+          normal,
+          config: baseCfg({
+            colorSlot: 1,
+            params: { bezelHeight: 0, clearance: 0.25 },
+          }),
+        })),
+      () =>
+        tryPlaceRandom(2, 1, (pos) => {
+          const leg = nextKeyLegend();
+          return {
+            id: genInstanceId(),
+            componentId: 'mx_key',
+            target: 'host',
+            position: pos,
+            normal,
+            config: baseCfg({
+              colorSlot: 1,
+              capColorSlot: 3,
+              variants: {
+                keycap: keycapStyle,
+                hollowSkirt: true,
+                previewOnlyCap: false,
+                capIconKind: leg.kind,
+                capIconValue: leg.val,
+                capIconFont: leg.font || legendFont,
+                capIconStyle: padIconStyle,
+                capIconColorSlot: 1,
+              },
+              params: { keyUnitsX: 2, bezelHeight: 0 },
+            }),
+          };
+        }),
+      () =>
+        tryPlaceRandom(2, 2, (pos) => ({
+          id: genInstanceId(),
+          componentId: 'perfboard',
+          target: 'host',
+          position: pos,
+          normal,
+          config: baseCfg({
+            colorSlot: 4,
+            variants: { shape: pick(['rect', 'round']), flushBool: true },
+            params: { widthCm: 3.0, heightCm: 3.0, pitchMm: 2.54, holeDia: 1.4, thicknessMm: 2.0, standoffHeight: 3.5 },
+          }),
+        })),
+    ].sort(() => Math.random() - 0.5);
+
+    let placedHeroes = 0;
+    for (const fn of heroBuilders) {
+      if (placedHeroes >= maxHeroes) break;
+      if (fn()) placedHeroes++;
+    }
+
+    // Fill 100% of remaining open cells so every generated faceplate feels richly packed!
+    for (let r = 0; r < gRows; r++) {
+      for (let c = 0; c < gCols; c++) {
+        if (occ[c][r]) continue;
+        occ[c][r] = true;
+        const pos = cellToPos(c, r);
+        const isAccent = Math.random() < 0.24;
+        instances.push(makeRandom1x1(pos, normal, isAccent));
+      }
+    }
+  };
+
   let designLabel = '';
 
   if (shape === 'circle') {
-    designLabel = `Ø${diameterU}U Circle Puck`;
+    designLabel = `Ø${diameterU}U Circle Device`;
     const totalDia = diameterU * u + Math.max(0, diameterU - 1) * gap + state.tokens.marginMm * 2;
     const radius = totalDia / 2;
-    const centerIsRoundScreen = diameterU >= 4 && Math.random() < 0.55;
 
-    if (centerIsRoundScreen) {
+    const centerChoice = pick(['round_tft', 'dpad', 'big_knob', 'arcade']);
+    if (centerChoice === 'round_tft') {
       instances.push({
         id: genInstanceId(),
         componentId: 'tft_display',
@@ -727,7 +1039,35 @@ function generateRandomPad(ui, silent = false) {
         config: baseCfg({
           colorSlot: 1,
           variants: { model: 'gc9a01_128', showScreen: true },
-          params: { bezelHeight: 2.2, borderWidth: 2.4 },
+          params: { bezelHeight: 0, borderWidth: 2.2 },
+        }),
+      });
+    } else if (centerChoice === 'dpad') {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'gamepad_dpad',
+        target: 'host',
+        position: [0, 0, 0],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: { dpadStyle: pick(['cross', 'disc']), headerFit: 'press_fit' },
+          params: { dpadSize: 24, armWidth: 8.4, capHeight: 4.2 },
+        }),
+      });
+    } else if (centerChoice === 'arcade') {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'tactile_button',
+        target: 'host',
+        position: [0, 0, 0],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: { buttonSize: 'arcade_30', capShape: 'round' },
+          params: { capHeight: 5.5 },
         }),
       });
     } else {
@@ -750,55 +1090,19 @@ function generateRandomPad(ui, silent = false) {
             capIconStyle: padIconStyle,
             capIconColorSlot: 1,
           },
-          params: { knobDiameter: 24, knobHeight: 15 },
+          params: { knobDiameter: randInt(22, 28), knobHeight: 15 },
         }),
       });
     }
 
-    const ringR = centerIsRoundScreen ? Math.max(pitch * 1.5, radius - 14) : pitch * 1.15;
-    if (ringR + 9.5 < radius - 1.5) {
-      const count = centerIsRoundScreen ? 6 : pick([4, 6]);
-      const useTactile = Math.random() < 0.35;
+    const ringR = Math.max(pitch * 1.32, radius - 13.5);
+    if (ringR + 9.2 < radius) {
+      const count = diameterU >= 6 ? 10 : diameterU >= 5 ? 8 : 6;
       for (let i = 0; i < count; i++) {
         const ang = (i / count) * Math.PI * 2 + Math.PI / count;
-        if (useTactile && i % 2 === 1) {
-          instances.push({
-            id: genInstanceId(),
-            componentId: 'led_bezel',
-            target: 'host',
-            position: [Math.cos(ang) * ringR, 0, Math.sin(ang) * ringR],
-            normal: [0, 1, 0],
-            config: baseCfg({
-              colorSlot: 1,
-              capColorSlot: 4,
-              variants: { diffuser: 'dome' },
-              params: { ledDia: 5.2 },
-            }),
-          });
-        } else {
-          const leg = nextKeyLegend();
-          instances.push({
-            id: genInstanceId(),
-            componentId: 'mx_key',
-            target: 'host',
-            position: [Math.cos(ang) * ringR, 0, Math.sin(ang) * ringR],
-            normal: [0, 1, 0],
-            config: baseCfg({
-              colorSlot: 1,
-              capColorSlot: i === 0 ? 3 : 2,
-              variants: {
-                keycap: keycapStyle,
-                previewOnlyCap: false,
-                capIconKind: leg.kind,
-                capIconValue: leg.val,
-                capIconFont: leg.font || 'Roboto Flex',
-                capIconStyle: padIconStyle,
-                capIconColorSlot: i === 0 ? 1 : 4,
-              },
-              params: { keyUnitsX: 1, socketClearance: 0.05, bezelHeight: 0.6 },
-            }),
-          });
-        }
+        instances.push(
+          makeRandom1x1([Math.cos(ang) * ringR, 0, Math.sin(ang) * ringR], [0, 1, 0], i % 3 === 0)
+        );
       }
     }
 
@@ -812,8 +1116,8 @@ function generateRandomPad(ui, silent = false) {
       config: baseCfg({
         colorSlot: 3,
         skirtDepth: 2.4,
-        variants: { standard: 'usb_c', cableBootClearance: true },
-        params: { borderWidth: 1.8, bezelHeight: 1.8, cutDepth: 12 },
+        variants: { standard: pick(['usb_c', 'micro']), cableBootClearance: true },
+        params: { borderWidth: 1.8, bezelHeight: 0, cutDepth: 12 },
       }),
     });
     instances.push({
@@ -831,12 +1135,12 @@ function generateRandomPad(ui, silent = false) {
       }),
     });
   } else if (shape === 'sphere') {
-    designLabel = `Ø${diameterU}U Sphere Orb`;
+    designLabel = `Ø${diameterU}U Sphere Pod`;
     const totalDia = diameterU * u + Math.max(0, diameterU - 1) * gap + state.tokens.marginMm * 2;
     const radius = totalDia / 2;
-    const crownIsScreen = Math.random() < 0.5;
 
-    if (crownIsScreen) {
+    const crownChoice = pick(['round_tft', 'big_knob', 'arcade', 'led']);
+    if (crownChoice === 'round_tft') {
       instances.push({
         id: genInstanceId(),
         componentId: 'tft_display',
@@ -846,7 +1150,35 @@ function generateRandomPad(ui, silent = false) {
         config: baseCfg({
           colorSlot: 1,
           variants: { model: 'gc9a01_128', showScreen: true },
-          params: { bezelHeight: 2.0, borderWidth: 2.2 },
+          params: { bezelHeight: 0, borderWidth: 2.0 },
+        }),
+      });
+    } else if (crownChoice === 'arcade') {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'tactile_button',
+        target: 'host',
+        position: [0, radius, 0],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: { buttonSize: 'arcade_24', capShape: 'round' },
+          params: { capHeight: 5.5 },
+        }),
+      });
+    } else if (crownChoice === 'led') {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'led_bezel',
+        target: 'host',
+        position: [0, radius, 0],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: { diffuser: 'dome' },
+          params: { ledDia: 5.2 },
         }),
       });
     } else {
@@ -868,48 +1200,19 @@ function generateRandomPad(ui, silent = false) {
             capIconStyle: padIconStyle,
             capIconColorSlot: 1,
           },
-          params: { knobDiameter: 20, knobHeight: 14 },
+          params: { knobDiameter: 22, knobHeight: 14 },
         }),
       });
     }
 
-    const phi = ((crownIsScreen ? 52 : 42) * Math.PI) / 180;
-    const ringCount = pick([4, 6]);
+    const ringCount = pick([4, 5, 6]);
+    const phi = 0.62 + Math.random() * 0.14;
     for (let i = 0; i < ringCount; i++) {
-      const theta = (i / ringCount) * Math.PI * 2 + Math.PI / 4;
+      const theta = (i / ringCount) * Math.PI * 2;
       const nx = Math.sin(phi) * Math.cos(theta);
       const ny = Math.cos(phi);
       const nz = Math.sin(phi) * Math.sin(theta);
-      const leg = nextKeyLegend();
-      instances.push({
-        id: genInstanceId(),
-        componentId: ringCount === 6 && i % 2 === 1 ? 'led_bezel' : 'mx_key',
-        target: 'host',
-        position: [nx * radius, ny * radius, nz * radius],
-        normal: [nx, ny, nz],
-        config:
-          ringCount === 6 && i % 2 === 1
-            ? baseCfg({
-                colorSlot: 1,
-                capColorSlot: 4,
-                variants: { diffuser: 'dome' },
-                params: { ledDia: 5.2 },
-              })
-            : baseCfg({
-                colorSlot: 1,
-                capColorSlot: i === 0 ? 3 : 2,
-                variants: {
-                  keycap: keycapStyle,
-                  previewOnlyCap: false,
-                  capIconKind: leg.kind,
-                  capIconValue: leg.val,
-                  capIconFont: leg.font || 'Roboto Flex',
-                  capIconStyle: padIconStyle,
-                  capIconColorSlot: i === 0 ? 1 : 4,
-                },
-                params: { keyUnitsX: 1, socketClearance: 0.05, bezelHeight: 0.6 },
-              }),
-      });
+      instances.push(makeRandom1x1([nx * radius, ny * radius, nz * radius], [nx, ny, nz], i === 0));
     }
 
     instances.push({
@@ -922,433 +1225,127 @@ function generateRandomPad(ui, silent = false) {
         colorSlot: 4,
         skirtDepth: 1.5,
         variants: { board: pick(['xiao', 'esp32_c3_mini']), alignWithWall: false, autoUsbCutout: false },
-        params: { standoffHeight: 2.5 },
+        params: { standoffHeight: 3.0 },
       }),
     });
   } else if (shape === 'cube') {
-    designLabel = `${cols}×${rows}×${heightU}U Smart Cube`;
+    designLabel = `${cols}×${rows}×${heightU}U Synth Cube`;
     const totalW = cols * u + Math.max(0, cols - 1) * gap + state.tokens.marginMm * 2;
     const totalD = rows * u + Math.max(0, rows - 1) * gap + state.tokens.marginMm * 2;
-    const cubeH = heightU * u + Math.max(0, heightU - 1) * gap + state.tokens.marginMm * 2;
-    const halfH = cubeH / 2;
-    const cellX = (c) => (c - (cols - 1) / 2) * pitch;
-    const cellZ = (r) => (r - (rows - 1) / 2) * pitch;
+    const totalH = heightU * u + Math.max(0, heightU - 1) * gap + state.tokens.marginMm * 2;
+    const halfH = totalH / 2;
 
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (r === 0 && c === cols - 1) {
-          instances.push({
-            id: genInstanceId(),
-            componentId: 'rotary_encoder',
-            target: 'host',
-            position: [cellX(c), halfH, cellZ(r)],
-            normal: [0, 1, 0],
-            config: baseCfg({
-              colorSlot: 1,
-              capColorSlot: 3,
-              variants: {
-                knob: knobStyle,
-                shaftType: 'd_shaft',
-                previewOnlyKnob: false,
-                capIconKind: 'material',
-                capIconValue: 'volume_up',
-                capIconStyle: padIconStyle,
-                capIconColorSlot: 1,
-              },
-              params: { knobDiameter: 16, knobHeight: 14 },
-            }),
-          });
-        } else if (r === 0 && c === 0) {
-          instances.push({
-            id: genInstanceId(),
-            componentId: 'led_bezel',
-            target: 'host',
-            position: [cellX(c), halfH, cellZ(r)],
-            normal: [0, 1, 0],
-            config: baseCfg({
-              colorSlot: 1,
-              capColorSlot: 4,
-              variants: { diffuser: 'dome' },
-              params: { ledDia: 5.2 },
-            }),
-          });
-        } else {
-          const isAccent = r === rows - 1 && c === cols - 1;
-          const leg = nextKeyLegend();
-          instances.push({
-            id: genInstanceId(),
-            componentId: 'mx_key',
-            target: 'host',
-            position: [cellX(c), halfH, cellZ(r)],
-            normal: [0, 1, 0],
-            config: baseCfg({
-              colorSlot: 1,
-              capColorSlot: isAccent ? 3 : 2,
-              variants: {
-                keycap: keycapStyle,
-                previewOnlyCap: false,
-                capIconKind: leg.kind,
-                capIconValue: leg.val,
-                capIconFont: leg.font || 'Roboto Flex',
-                capIconStyle: padIconStyle,
-                capIconColorSlot: isAccent ? 1 : 4,
-              },
-              params: { keyUnitsX: 1, socketClearance: 0.05, bezelHeight: 0.6 },
-            }),
-          });
-        }
-      }
+    populateRectFace(
+      cols,
+      rows,
+      (c, r) => [(c - (cols - 1) / 2) * pitch, halfH, (r - (rows - 1) / 2) * pitch],
+      [0, 1, 0],
+      randInt(1, 2)
+    );
+
+    const tubH = Math.max(7.4, totalH - state.host.thickness);
+    const wallMidY = (2.4 + tubH) / 2;
+
+    // Populate Front (+Z) wall of the Cube Bottom Tub with a hero (TFT / OLED / D-Pad / Ultrasonic)
+    const frontHero = pick(['tft', 'dpad', 'oled', 'ultrasonic']);
+    if (frontHero === 'tft' && cols >= 3) {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'tft_display',
+        target: 'bottom',
+        position: [0, wallMidY, totalD / 2],
+        normal: [0, 0, 1],
+        config: baseCfg({
+          colorSlot: 1,
+          variants: { model: cols >= 4 && heightU >= 3 ? 'ili9341_28' : 'st7735_18', showScreen: true },
+          params: { bezelHeight: 0, borderWidth: 2.2 },
+        }),
+      });
+    } else if (frontHero === 'dpad') {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'gamepad_dpad',
+        target: 'bottom',
+        position: [0, wallMidY, totalD / 2],
+        normal: [0, 0, 1],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: { dpadStyle: pick(['cross', 'disc']), headerFit: 'press_fit' },
+          params: { dpadSize: 24, armWidth: 8.4, capHeight: 4.2 },
+        }),
+      });
+    } else if (frontHero === 'ultrasonic' && cols >= 3) {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'ultrasonic_hcsr04',
+        target: 'bottom',
+        position: [0, wallMidY, totalD / 2],
+        normal: [0, 0, 1],
+        config: baseCfg({ colorSlot: 1, params: { bezelHeight: 0, clearance: 0.25 } }),
+      });
+    } else {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'oled_096',
+        target: 'bottom',
+        position: [0, wallMidY, totalD / 2],
+        normal: [0, 0, 1],
+        config: baseCfg({ colorSlot: 1, variants: { showScreen: true }, params: { bezelHeight: 0 } }),
+      });
     }
 
-    const tubH = Math.max(8.4, cubeH - state.host.thickness);
-    const frontY = tubH * 0.52;
-    instances.push({
-      id: genInstanceId(),
-      componentId: Math.random() < 0.5 ? 'oled_096' : 'tft_display',
-      target: 'bottom',
-      position: [0, frontY, totalD / 2],
-      normal: [0, 0, 1],
-      config: baseCfg({
-        colorSlot: 1,
-        variants: { model: 'gc9a01_128', showScreen: true },
-        params: { bezelHeight: 2.2, borderWidth: 2.4 },
-      }),
-    });
-
-    instances.push({
-      id: genInstanceId(),
-      componentId: Math.random() < 0.5 ? 'rotary_encoder' : 'ultrasonic_hcsr04',
-      target: 'bottom',
-      position: [totalW / 2, frontY, 0],
-      normal: [1, 0, 0],
-      config: baseCfg({
-        colorSlot: 1,
-        capColorSlot: 3,
-        variants: {
-          knob: knobStyle,
-          shaftType: 'd_shaft',
-          previewOnlyKnob: false,
-          capIconKind: 'material',
-          capIconValue: 'tune',
-          capIconStyle: padIconStyle,
-          capIconColorSlot: 1,
-        },
-        params: { knobDiameter: 16, knobHeight: 12 },
-      }),
-    });
+    // Populate Left (-X) & Right (+X) walls of the Cube Bottom Tub with encoders, buttons & LEDs
+    for (const sideX of [-1, 1]) {
+      const sideEl = makeRandom1x1([sideX * (totalW / 2), wallMidY, 0], [sideX, 0, 0], sideX === 1);
+      sideEl.target = 'bottom';
+      instances.push(sideEl);
+    }
 
     instances.push({
       id: genInstanceId(),
       componentId: 'usb_port',
       target: 'bottom',
-      position: [0, 10.0, -totalD / 2],
+      position: [0, wallMidY, -totalD / 2],
       normal: [0, 0, -1],
       config: baseCfg({
         colorSlot: 3,
         skirtDepth: 2.4,
-        variants: { standard: 'usb_c', cableBootClearance: true },
-        params: { borderWidth: 1.8, bezelHeight: 1.8, cutDepth: 12 },
+        variants: { standard: pick(['usb_c', 'micro']), cableBootClearance: true },
+        params: { borderWidth: 1.8, bezelHeight: 0, cutDepth: 12 },
       }),
     });
+    const innerD = totalD - state.host.wall * 2;
+    const boardId = innerD >= 40 ? pick(['pro_micro', 'xiao', 'esp32_c3_mini']) : pick(['xiao', 'esp32_c3_mini']);
+    const trayHalfL = { pro_micro: 18.9, xiao: 12.7, esp32_c3_mini: 13.45 }[boardId] || 13.5;
     instances.push({
       id: genInstanceId(),
       componentId: 'mcu_mount',
       target: 'bottom',
-      position: [0, 2.4, -(totalD / 2 - state.host.wall - 18.9)],
+      position: [0, 2.4, -(totalD / 2 - state.host.wall - trayHalfL)],
       normal: [0, 1, 0],
       config: baseCfg({
         rotation: 180,
         colorSlot: 4,
         skirtDepth: 1.5,
-        variants: { board: 'pro_micro', alignWithWall: true, autoUsbCutout: false },
+        variants: { board: boardId, alignWithWall: true, autoUsbCutout: false },
         params: { standoffHeight: 3.0 },
       }),
     });
   } else {
-    // 4 Distinct Square Archetypes: Studio Mixer, Display Deck, Sensor Pod, Compact Macro Pad
-    const cellX = (c, spanX = 1) => ((c + (spanX - 1) / 2) - (cols - 1) / 2) * pitch;
-    const cellZ = (r, spanZ = 1) => ((r + (spanZ - 1) / 2) - (rows - 1) / 2) * pitch;
-    const occ = Array.from({ length: rows }, () => Array(cols).fill(false));
-    const canPlace = (c, r, w = 1, h = 1) => {
-      if (c < 0 || r < 0 || c + w > cols || r + h > rows) return false;
-      for (let rr = r; rr < r + h; rr++) {
-        for (let cc = c; cc < c + w; cc++) {
-          if (occ[rr][cc]) return false;
-        }
-      }
-      return true;
-    };
-    const mark = (c, r, w = 1, h = 1) => {
-      for (let rr = r; rr < r + h; rr++) {
-        for (let cc = c; cc < c + w; cc++) {
-          occ[rr][cc] = true;
-        }
-      }
-    };
+    designLabel = `${cols}×${rows}U Custom Deck`;
+    populateRectFace(
+      cols,
+      rows,
+      (c, r) => [(c - (cols - 1) / 2) * pitch, 0, (r - (rows - 1) / 2) * pitch],
+      [0, 1, 0],
+      cols >= 5 ? randInt(2, 3) : randInt(1, 2)
+    );
 
-    if (squareArchetype === 'mixer') {
-      designLabel = `${cols}×${rows}U Studio Mixer`;
-      // Left 2-3 columns: Linear Slide Potentiometer faders!
-      const faderCount = Math.min(3, cols - 2);
-      for (let c = 0; c < faderCount; c++) {
-        if (canPlace(c, 0, 1, Math.min(3, rows))) {
-          mark(c, 0, 1, Math.min(3, rows));
-          instances.push({
-            id: genInstanceId(),
-            componentId: 'potentiometer',
-            target: 'host',
-            position: [cellX(c), 0, cellZ(0, Math.min(3, rows))],
-            normal: [0, 1, 0],
-            config: baseCfg({
-              colorSlot: 1,
-              capColorSlot: 3,
-              params: { travelMm: rows >= 4 ? 45 : 35 },
-            }),
-          });
-        }
-      }
-      // Right columns: Rotary Encoders on top + Mute/Solo MX Keys below
-      for (let c = faderCount; c < cols; c++) {
-        if (canPlace(c, 0, 1, 1)) {
-          mark(c, 0, 1, 1);
-          instances.push({
-            id: genInstanceId(),
-            componentId: 'rotary_encoder',
-            target: 'host',
-            position: [cellX(c), 0, cellZ(0)],
-            normal: [0, 1, 0],
-            config: baseCfg({
-              colorSlot: 1,
-              capColorSlot: 3,
-              variants: {
-                knob: knobStyle,
-                shaftType: 'd_shaft',
-                previewOnlyKnob: false,
-                capIconKind: 'material',
-                capIconValue: knobIcons[(c - faderCount) % knobIcons.length],
-                capIconStyle: padIconStyle,
-                capIconColorSlot: 1,
-              },
-              params: { knobDiameter: 16, knobHeight: 14 },
-            }),
-          });
-        }
-      }
-    } else if (squareArchetype === 'sensor_pod') {
-      designLabel = `${cols}×${rows}U Sensor Pod`;
-      // OLED + IR Sensor + LEDs + Tactile Buttons + Front Ultrasonic HC-SR04
-      if (canPlace(0, 0, 2, 2)) {
-        mark(0, 0, 2, 2);
-        instances.push({
-          id: genInstanceId(),
-          componentId: 'oled_096',
-          target: 'host',
-          position: [cellX(0, 2), 0, cellZ(0, 2)],
-          normal: [0, 1, 0],
-          config: baseCfg({ colorSlot: 1, variants: { showScreen: true }, params: { bezelHeight: 3.6 } }),
-        });
-      }
-      if (canPlace(cols - 1, 0, 1, 1)) {
-        mark(cols - 1, 0, 1, 1);
-        instances.push({
-          id: genInstanceId(),
-          componentId: 'ir_sensor',
-          target: 'host',
-          position: [cellX(cols - 1), 0, cellZ(0)],
-          normal: [0, 1, 0],
-          config: baseCfg({ colorSlot: 1, params: { apertureDia: 5.2, shroudHeight: 5.0 } }),
-        });
-      }
-      if (canPlace(cols - 1, 1, 1, 1)) {
-        mark(cols - 1, 1, 1, 1);
-        instances.push({
-          id: genInstanceId(),
-          componentId: 'led_bezel',
-          target: 'host',
-          position: [cellX(cols - 1), 0, cellZ(1)],
-          normal: [0, 1, 0],
-          config: baseCfg({ colorSlot: 1, capColorSlot: 3, variants: { diffuser: 'dome' }, params: { ledDia: 5.2 } }),
-        });
-      }
-      // Front-wall Ultrasonic HC-SR04 on Bottom Tub
-      const totalDepthTmp = rows * u + Math.max(0, rows - 1) * gap + state.tokens.marginMm * 2;
-      const tubHTmp = Math.max(7.4, state.host.depth - state.host.thickness);
-      instances.push({
-        id: genInstanceId(),
-        componentId: 'ultrasonic_hcsr04',
-        target: 'bottom',
-        position: [0, (2.4 + tubHTmp) / 2, totalDepthTmp / 2],
-        normal: [0, 0, 1],
-        config: baseCfg({ colorSlot: 1 }),
-      });
-    } else if (squareArchetype === 'display_deck') {
-      designLabel = `${cols}×${rows}U Display Deck`;
-      const model = rows >= 4 ? pick(['ili9341_28', 'ili9341_24', 'lcd_1602']) : pick(['ili9341_24', 'lcd_1602', 'st7735_18']);
-      const [sw, sh] = { ili9341_28: [4, 3], ili9341_24: [4, 2], lcd_1602: [4, 2], st7735_18: [3, 2] }[model];
-      if (canPlace(0, 0, sw, sh)) {
-        mark(0, 0, sw, sh);
-        instances.push({
-          id: genInstanceId(),
-          componentId: 'tft_display',
-          target: 'host',
-          position: [cellX(0, sw), 0, cellZ(0, sh)],
-          normal: [0, 1, 0],
-          config: baseCfg({
-            colorSlot: 1,
-            variants: { model, showScreen: true },
-            params: { bezelHeight: 2.2, borderWidth: 2.4 },
-          }),
-        });
-      }
-      // Right-column rotary encoders
-      for (let r = 0; r < Math.min(2, rows); r++) {
-        if (canPlace(cols - 1, r, 1, 1)) {
-          mark(cols - 1, r, 1, 1);
-          instances.push({
-            id: genInstanceId(),
-            componentId: 'rotary_encoder',
-            target: 'host',
-            position: [cellX(cols - 1), 0, cellZ(r)],
-            normal: [0, 1, 0],
-            config: baseCfg({
-              colorSlot: 1,
-              capColorSlot: 3,
-              variants: {
-                knob: knobStyle,
-                shaftType: 'd_shaft',
-                previewOnlyKnob: false,
-                capIconKind: 'material',
-                capIconValue: knobIcons[r % knobIcons.length],
-                capIconStyle: padIconStyle,
-                capIconColorSlot: 1,
-              },
-              params: { knobDiameter: 16, knobHeight: 14 },
-            }),
-          });
-        }
-      }
-    } else {
-      designLabel = `${cols}×${rows}U Macro Pad`;
-      // Compact Macro Pad: Encoder + LED + Wide 2U Text Key + Icon/Emoji Keys
-      if (canPlace(cols - 1, 0, 1, 1)) {
-        mark(cols - 1, 0, 1, 1);
-        instances.push({
-          id: genInstanceId(),
-          componentId: 'rotary_encoder',
-          target: 'host',
-          position: [cellX(cols - 1), 0, cellZ(0)],
-          normal: [0, 1, 0],
-          config: baseCfg({
-            colorSlot: 1,
-            capColorSlot: 3,
-            variants: {
-              knob: knobStyle,
-              shaftType: 'd_shaft',
-              previewOnlyKnob: false,
-              capIconKind: 'material',
-              capIconValue: pick(knobIcons),
-              capIconStyle: padIconStyle,
-              capIconColorSlot: 1,
-            },
-            params: { knobDiameter: 16, knobHeight: 14 },
-          }),
-        });
-      }
-      if (canPlace(0, 0, 1, 1) && Math.random() < 0.6) {
-        mark(0, 0, 1, 1);
-        instances.push({
-          id: genInstanceId(),
-          componentId: 'led_bezel',
-          target: 'host',
-          position: [cellX(0), 0, cellZ(0)],
-          normal: [0, 1, 0],
-          config: baseCfg({ colorSlot: 1, capColorSlot: 4, variants: { diffuser: 'dome' }, params: { ledDia: 5.2 } }),
-        });
-      }
-      if (cols >= 3 && canPlace(cols - 2, rows - 1, 2, 1)) {
-        mark(cols - 2, rows - 1, 2, 1);
-        instances.push({
-          id: genInstanceId(),
-          componentId: 'mx_key',
-          target: 'host',
-          position: [cellX(cols - 2, 2), 0, cellZ(rows - 1)],
-          normal: [0, 1, 0],
-          config: baseCfg({
-            colorSlot: 1,
-            capColorSlot: 3,
-            variants: {
-              keycap: keycapStyle,
-              previewOnlyCap: false,
-              capIconKind: 'text',
-              capIconValue: pick(['PLAY', 'REC', 'MUTE', 'GO']),
-              capIconFont: legendFont,
-              capIconStyle: padIconStyle,
-              capIconColorSlot: 1,
-            },
-            params: { keyUnitsX: 2, socketClearance: 0.05, bezelHeight: 0.6 },
-          }),
-        });
-      }
-    }
-
-    // Fill remaining open cells cleanly
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (!canPlace(c, r, 1, 1)) continue;
-        mark(c, r, 1, 1);
-        const isAccent = r === rows - 1 && c === cols - 1;
-        if (squareArchetype === 'sensor_pod') {
-          instances.push({
-            id: genInstanceId(),
-            componentId: 'tactile_button',
-            target: 'host',
-            position: [cellX(c), 0, cellZ(r)],
-            normal: [0, 1, 0],
-            config: baseCfg({
-              colorSlot: 1,
-              capColorSlot: isAccent ? 3 : 2,
-              variants: { capShape: pick(['round', 'square']) },
-              params: { capHeight: 5.5 },
-            }),
-          });
-        } else {
-          const leg = nextKeyLegend();
-          instances.push({
-            id: genInstanceId(),
-            componentId: 'mx_key',
-            target: 'host',
-            position: [cellX(c), 0, cellZ(r)],
-            normal: [0, 1, 0],
-            config: baseCfg({
-              colorSlot: 1,
-              capColorSlot: isAccent ? 3 : 2,
-              variants: {
-                keycap: keycapStyle,
-                previewOnlyCap: false,
-                capIconKind: leg.kind,
-                capIconValue: leg.val,
-                capIconFont: leg.font || 'Roboto Flex',
-                capIconStyle: padIconStyle,
-                capIconColorSlot: isAccent ? 1 : 4,
-              },
-              params: { keyUnitsX: 1, socketClearance: 0.05, bezelHeight: 0.6 },
-            }),
-          });
-        }
-      }
-    }
-
-    // Rear USB Port + Internal MCU Tray inside Bottom Tub
     const totalDepth = rows * u + Math.max(0, rows - 1) * gap + state.tokens.marginMm * 2;
     const rearZ = -totalDepth / 2;
     const tubH = Math.max(7.4, state.host.depth - state.host.thickness);
     const wallCenterY = (2.4 + tubH) / 2;
-    const usbStd = pick(rules.layout.rearConnectors.standards || ['usb_c', 'micro']);
-    const borderW = randStep(
-      rules.layout.rearConnectors.borderWidthMm.min,
-      rules.layout.rearConnectors.borderWidthMm.max,
-      0.2
-    );
     instances.push({
       id: genInstanceId(),
       componentId: 'usb_port',
@@ -1359,19 +1356,21 @@ function generateRandomPad(ui, silent = false) {
         mode: 'positive',
         colorSlot: 3,
         skirtDepth: 2.4,
-        variants: {
-          standard: usbStd,
-          cableBootClearance: rules.layout.rearConnectors.cableBootClearance,
-        },
-        params: { borderWidth: borderW, bezelHeight: 1.8, cutDepth: 12 },
+        variants: { standard: pick(['usb_c', 'micro', 'usb_a']), cableBootClearance: true },
+        params: { borderWidth: randStep(1.4, 2.2, 0.2), bezelHeight: 0, cutDepth: 12 },
       }),
     });
 
     const innerDepth = totalDepth - state.host.wall * 2;
     const boardPool =
-      innerDepth >= 40 ? ['pro_micro', 'xiao', 'esp32_c3_mini'] : ['xiao', 'esp32_c3_mini'];
+      innerDepth >= 56
+        ? ['pro_micro', 'xiao', 'esp32_c3_mini', 'pico', 'esp32']
+        : innerDepth >= 40
+        ? ['pro_micro', 'xiao', 'esp32_c3_mini']
+        : ['xiao', 'esp32_c3_mini'];
     const boardId = pick(boardPool);
-    const trayHalfL = { pro_micro: 18.9, xiao: 12.7, esp32_c3_mini: 13.45 }[boardId] || 13.5;
+    const trayHalfL =
+      { pro_micro: 18.9, xiao: 12.7, esp32_c3_mini: 13.45, pico: 27.7, esp32: 27.9 }[boardId] || 13.5;
     const maxInnerZ = totalDepth / 2 - state.host.wall;
     instances.push({
       id: genInstanceId(),
@@ -1383,11 +1382,7 @@ function generateRandomPad(ui, silent = false) {
         rotation: 180,
         colorSlot: 4,
         skirtDepth: 1.5,
-        variants: {
-          board: boardId,
-          alignWithWall: true,
-          autoUsbCutout: false,
-        },
+        variants: { board: boardId, alignWithWall: true, autoUsbCutout: false },
         params: { standoffHeight: 3.0 },
       }),
     });

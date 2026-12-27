@@ -1,4 +1,4 @@
-# Casey (v1.0)
+# Casey (v1.1)
 
 > [!CAUTION]
 > Not all hardware elements and tolerances have been physically 3D-printed and fit-tested. Please double-check dimensions and run a quick test print for tight-fitting parts (switches, displays, MCU trays, magnets, and knobs).
@@ -7,9 +7,19 @@
 
 ![Casey Workbench](./assets/casey-workbench.png)
 
-Instead of re-measuring calipers and rebuilding CAD cutouts from scratch every time you start a hardware project, **Casey** treats standard electronics and mechanical parts (Cherry MX switches, EC11 rotary encoders, slide potentiometers, OLED/TFT displays, Arduino/ESP32/Pico microcontrollers, USB ports, perfboards, magnets, and screws) like reusable components in a UI design system. Inspired by Figma (components, variants, tokens, auto-layout) and built with a **Material Design 3** workbench, you simply pick a parametric enclosure, snap standard components into place, and export watertight, flat-on-bed **`.stl` parts** in a single `.zip` ready for Bambu Studio, OrcaSlicer, or PrusaSlicer.
+Instead of re-measuring calipers and rebuilding CAD cutouts from scratch every time you start a hardware project, **Casey** treats standard electronics and mechanical parts (Cherry MX switches, EC11 rotary encoders, push buttons, gamepad D-pads, slide potentiometers, OLED/TFT displays, Arduino/ESP32/Pico microcontrollers, USB ports, perfboards, magnets, and screws) like reusable components in a UI design system. Inspired by Figma (components, variants, tokens, auto-layout) and built with a **Material Design 3** workbench, you simply pick a parametric enclosure, snap standard components into place, and export watertight, flat-on-bed **`.stl` parts** in a single `.zip` ready for Bambu Studio, OrcaSlicer, or PrusaSlicer.
 
 No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **GitHub Pages**.
+
+---
+
+## What's New in v1.1
+
+- **Support-Free Flat Faceplates + Etched Panel Grooves:** All surface-mounted components now sit **100% flush (`Y <= 0`)** by default for face-down printing without supports, framed by bold **`1.05 × 0.60 mm` recessed graphic grooves**.
+- **Real-World Enclosure Fit Fixes:** Added configurable **`Shell Fit Clearance (mm)`** (default `0.45 mm`), aligned corner magnet/screw bosses cleanly inside the mating lip so lids drop shut smoothly, and added customizable **Outer Screw-Head Counterbore Bools** for M2–M4 closures.
+- **Hollow-Skirt & Typewriter Keycaps:** Upgraded MX keycaps to smooth tapered rounded shells with toggleable **Hollow Side Skirt (Support-Free)**, a new vintage **`Typewriter (Round)`** profile, and deeper profile-aware icon/text carving (`1.35–1.85 mm`).
+- **New & Expanded Hardware:** Added **`Gamepad D-Pad (4× 6×6)`** (top-down 3-piece assembly with press-fit/screw/glue bezel), expanded **`Push Button`** to all 6 standard sizes (`6×6`, `12×12`, `Ø12`, `Ø16`, `Ø24`, `Ø30` Sanwa arcade), and upgraded **Perfboard** to **`cm` dimensions** with **Round / Disc** support and direct wall perforation.
+- **M3 Expressive Workbench Polish:** Added **M3 Expressive Sliders** across all Dimensions & Fit controls, 8 distinct Casey-harmonized category colors, live font preview in Text mode, clicking any 3D Host part opens its Detail Sheet, X-ray placement ghosts for flush components, zero-jump center-anchored Move gizmo dragging, upright Print Bed cap flattening from curved domes/side walls, wrap-around underside/inner grids, Circle tub radial USB snapping, and a **100% packed generative `Surprise Me`** engine.
 
 ---
 
@@ -18,45 +28,47 @@ No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **
 - **Parametric `1U` Hardware Grid:** All hosts and snapping align to the mechanical keyboard standard **`1U = 19.05 mm`**, with live **Padding** (cell-to-cell spacing) and **Margin** (outer border) tokens.
 - **Core + Skirt Principle:** Precision mechanical CAD zones (`14.0 × 14.0 mm` Cherry MX snap-in sockets, `6 mm` D-shaft knob bores, USB port cutouts, magnet pockets, screw bosses, `2.54 mm` perfboard grids) **never scale or distort** when you resize the enclosure or adjust padding.
 - **Dual Add + Cut Architecture:** Components aren't just positive or negative — each part generates both its additive 3D body and its automatic `isHostCutout` boolean cavities, subtracted live from the Host via **Manifold-3D (WASM)** so every exported mesh is watertight.
-- **Design Mode vs. Print Bed View:** Design naturally in 3D on the assembled Top Shell & Bottom Tub, then switch to **Print Bed** (`256 × 256 mm`) where every printable body (Top Shell, Bottom Part, detached Keycaps & Knobs) is automatically laid flat at `Z = 0` with optional flip toggles.
+- **Design Mode vs. Print Bed View:** Design naturally in 3D on the assembled Top Shell & Bottom Tub, then switch to **Print Bed** (`256 × 256 mm`) where every printable body (Top Shell, Bottom Part, detached Keycaps & Knobs) is automatically laid upright and flat at `Z = 0` with optional flip toggles.
 
 ---
 
-## v1.0 Features
+## Features
 
 ### Parametric Enclosures (Hosts)
 - **4 Host Shapes:** **Square Box**, **Circle Box**, **Cube Host**, and **Sphere Dome** (with configurable `Bottom Cut %` from `0%` full sphere to `50%` half-sphere dome to `75%` low dome).
-- **Box Mode (Top Shell + Bottom Part):** Hollow printable enclosures with a **`High Walls On: Bottom Tub | Top Shell`** toggle.
-- **Auto-Scaling Closures:** Switch between **Snap Magnets** (`3×2`, `4×2`, `5×2`, `6×2` Gridfinity, `6×3`, `8×3`, `10×3 mm` with `+0.2 mm` FDM clearance), **Corner Screws** (`M2`, `M2.5`, `M3`, `M4` with bottom through-bores), or **Friction Alignment Lip**.
-- **Closed Assembly Preview:** Host previews show the complete mated Top + Bottom enclosure with live parametric grid overlay.
+- **Box Mode (Top Shell + Bottom Part):** Hollow printable enclosures with **`High Walls On: Bottom Tub | Top Shell`** and **`Shell Fit Clearance (mm)`** tuning.
+- **Auto-Scaling Closures:** Switch between **Snap Magnets** (`3×2`, `4×2`, `5×2`, `6×2` Gridfinity, `6×3`, `8×3`, `10×3 mm` with `+0.2 mm` FDM clearance), **Corner Screws** (`M2`, `M2.5`, `M3`, `M4` with customizable outer **Screw-Head Counterbore** pockets), or **Friction Alignment Lip**.
+- **Closed Assembly Preview & Wrap-Around Grids:** Host previews show the complete mated Top + Bottom enclosure with live parametric grid overlays across top, side, inner, and underside faces.
 
 ### Datasheet-Accurate Hardware Library
 - **Inputs:**
-  - **Mechanical Key MX** — `14.0 × 14.0 mm` snap-in lip (`1.5 mm` thick) + `15.6 × 15.6 mm` underside clip relief, `1U–3U` widths, `DSA` / `Cherry` / `Dome` keycaps with real **`4.20 × 1.28 × 4.0 mm` Cherry MX `+` cross stem cavities**.
+  - **Mechanical Key MX** — `14.0 × 14.0 mm` snap-in lip (`1.5 mm` thick) + `15.6 × 15.6 mm` underside clip relief, `1U–3U` widths, **`DSA` / `Cherry` / `Dome` / `Typewriter (Round)`** keycaps with toggleable **Hollow Side Skirt** and real **`4.20 × 1.28 × 4.2 mm` Cherry MX `+` cross stem cavities**.
   - **Rotary Encoder EC11** — `Ø7.2 mm` M7 bushing bore + `13 × 13 mm` underside body relief + knurled/smooth knobs with carved **`6 mm` D-Shaft** or **Round/T18** underside shaft bores.
-  - **Tactile Button 12×12** & **Linear Slide Potentiometer (Fader)**.
+  - **Push Button** — All 6 standard maker sizes (`6×6 mm` & `12×12 mm` tactile, `Ø12 mm` PBS-33B, `Ø16 mm` metal/LED, `Ø24 mm` & `Ø30 mm` Sanwa arcade) with optional round/square plungers.
+  - **Gamepad D-Pad (4× 6×6)** — Top-down 3-piece assembly (4× molded `6×6 mm` tactile switch cradles, captive Classic Cross / 8-Way Disc rocker, and flush Press-Fit / 4× M2 Screw / Glue Header Bezel).
+  - **Linear Slide Potentiometer (Fader)**.
 - **Output (Displays & LEDs):**
   - **TFT / LCD Display** — `2.8" ILI9341 Touch (ARCELI / MSP2807)`, `2.4" ILI9341`, `1.8" ST7735`, `1.28" Round IPS (GC9A01)`, and `16×2 Character LCD (HD44780)` with exact viewing window cutouts and 4× M3 mounting bores.
   - **0.96" I2C OLED** (with 4× M2 bores) & **5mm LED Bezel + Diffuser Dome**.
 - **Electronics:**
   - **MCU Tray** — 8 datasheet-accurate profiles (**Arduino Pro Micro / Nice!Nano**, **Seeed XIAO**, **ESP32-C3 SuperMini**, **Raspberry Pi Pico**, **Arduino / ELEGOO Nano**, **ESP32 DevKit V1 30-Pin**, **ESP32-S3-DevKitC-1**, **ELEGOO / Arduino Uno R3**) with **`Align USB with Case Wall`** snapping and **`Auto USB Cable Cutout in Wall`**.
-  - **Perfboard `2.54 mm` Grid** — toggle between **Stand on Feet** (elevated for solder clearance) and **Flush Bool Cutout**.
+  - **Perfboard `2.54 mm` Grid** — Configurable in **`cm`** (`Rectangle` or `Round / Disc`), toggling between **Stand on Feet** (elevated for solder clearance) and **Flush Bool Cutout** (direct wall perforation with zero added thickness).
 - **Connectors, Sensors, Mounting & Layout:**
   - Unified **USB Port** (`USB-C`, `Micro-USB`, `USB-A`, `USB-B`) with configurable outer border and internal MCU **Cable Boot Clearance**, plus **Cable Grommet**.
   - **Ultrasonic HC-SR04** & **IR Sensor**.
   - **Magnet Cutout (Bool)** (matching all 7 Host magnet sizes), **Screw Standoff**, **Cable Clip**, **Blank Modular Tile**, **Angled Tenting Wedge**.
 - **3D Icons, Emojis & Text (Etch or Extrude):**
-  - Search **382 Google Material Symbols** (or type any Material Symbol name), **208 keyword-searchable Emojis**, or custom **Text** across 6 Google Fonts (`Roboto Flex`, `Space Grotesk`, `Roboto Mono`, `Orbitron`, `Press Start 2P`, `Playfair Display`).
+  - Search **382 Google Material Symbols** (or type any Material Symbol name), **208 keyword-searchable Emojis**, or custom **Text** with live font preview across 6 Google Fonts (`Roboto Flex`, `Space Grotesk`, `Roboto Mono`, `Orbitron`, `Press Start 2P`, `Playfair Display`).
   - Place as standalone embossed/etched decals on any case surface, **or etch/extrude directly onto Keycaps and Knobs** with individual filament color slots.
 
 ### Workbench & Export
 
 ![Casey Print Bed](./assets/casey-printbed.jpg)
 
-- **Interactive 3D Editor:** Click-and-drag placement across Top Shell, Side Walls, and Bottom Tub/Lid; surface-aligned **3D Move + Rotate Gizmo**; **26-zone CAD ViewCube** (faces, edges, corners + `⟲ ISO ⟳`); smooth screen-space **Panning** (Right-click / Shift+Drag / Middle-click); sub-grid snapping (`1`, `1/2`, `1/4`, `1/8`); and a **3-Stage Shading Toggle** (**Wire** · **Simple** · **Studio** 3-point lighting with soft shadows & reflections).
+- **Interactive 3D Editor:** Click-and-drag placement across Top Shell, Side Walls, and Bottom Tub/Lid with X-ray placement ghosts; center-anchored **3D Move + Rotate Gizmo**; **26-zone CAD ViewCube** (faces, edges, corners + `⟲ ISO ⟳`); smooth screen-space **Panning** (Right-click / Shift+Drag / Middle-click); `Grid` snap resolution (`1`, `1/2`, `1/4`, `1/8`); **M3 Expressive Sliders**; and a **3-Stage Shading Toggle** (**Wire** · **Simple** · **Studio** 3-point lighting with soft shadows & reflections).
 - **M3 Expressive Scene Graph:** Independent resizable Standard Side Sheet with segmented expandable groups (**Top Shell**, **Bottom Part**, **Not Used**), drag-and-drop between folders or directly onto the 3D Host, drag-off-host to stash in **Not Used**, non-destructive Host switching, **No Caps** toggle, and per-part visibility.
 - **Live Code Tab:** Inspect and live-edit each component's Three.js geometry builder directly in the Detail Sheet.
-- **Project Tools:** **Surprise Me** generator (across all 4 Hosts, 7 device archetypes, and 6 Casey colorways), **New Project**, **Undo / Redo** (`⌘Z` / `⌘Y` / `⌘⇧Z`), **Save / Load** to browser `localStorage`, and **Export Parts .ZIP** with custom project naming and an M3 Linear Progress Indicator.
+- **Project Tools:** Generative **`Surprise Me`** engine (100%-packed Square, Circle & Cube designs permuting the 4 canonical Casey filaments), **New Project**, **Undo / Redo** (`⌘Z` / `⌘Y` / `⌘⇧Z`), **Save / Load** to browser `localStorage`, and **Export Parts .ZIP** with custom project naming and an M3 Linear Progress Indicator.
 
 ---
 

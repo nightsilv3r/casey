@@ -35,9 +35,13 @@ export const state = {
     wallsOn: 'bottom', // 'bottom' (flat Top Lid + deep Bottom Tub) | 'top' (deep Top Shell + flat Bottom)
     depth: 18.0,
     wall: 2.4,
+    lidClearance: 0.45, // Real-world mating clearance (mm per side) between Top Shell & Bottom Part
     connectorType: 'magnets', // 'magnets' | 'screws' | 'lip'
     magnetPreset: '6x3', // '3x2' | '4x2' | '5x2' | '6x2' | '6x3' | '8x3' | '10x3'
     screwPreset: 'm3', // 'm2' | 'm2_5' | 'm3' | 'm4'
+    screwCounterbore: true, // Carve recessed outer screw-head pocket on Bottom Part
+    screwHeadDia: 6.0,      // Custom outer screw-head bool diameter (mm)
+    screwHeadDepth: 2.8,    // Custom outer screw-head bool depth (mm)
     sphereHeightPct: 50, // 30% (low dome) -> 50% (Half-Sphere) -> 75% (3/4) -> 100% (Full Sphere)
     showTopShell: true,
     showBottomPlate: true,
@@ -100,6 +104,21 @@ export function getComponentFootprint(compId, cfg) {
   if (compId === 'mx_key' && p.keyUnitsX !== undefined) {
     fx = p.keyUnitsX;
     fz = 1;
+  } else if (compId === 'tactile_button') {
+    const sz = cfg?.variants?.buttonSize ?? 'tac_12x12';
+    if (sz === 'arcade_24' || sz === 'arcade_30') {
+      fx = 2;
+      fz = 2;
+    } else {
+      fx = 1;
+      fz = 1;
+    }
+  } else if (compId === 'perfboard') {
+    const isRound = (cfg?.variants?.shape ?? 'rect') === 'round';
+    const wMm = (p.widthCm ?? 3.0) * 10;
+    const dMm = isRound ? wMm : (p.heightCm ?? 2.0) * 10;
+    fx = Math.max(1, Math.round(wMm / state.tokens.unitMm));
+    fz = Math.max(1, Math.round(dMm / state.tokens.unitMm));
   } else if (compId === 'blank_tile') {
     fx = p.unitsX ?? 1;
     fz = p.unitsY ?? 1;

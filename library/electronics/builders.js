@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import {
   extrudeVertical,
   makeBox,
+  makeCircleGroove,
+  makeCylinder,
+  makeRectGroove,
   mergeNormalized,
   roundedRectShape,
 } from '../../js/geometry-utils.js';
@@ -11,56 +14,91 @@ import {
  * Configurable cols, rows, pitchMm, holeDia, thicknessMm.
  */
 export function buildPerfboard(cfg, tokens = {}) {
-  const cols = Math.max(2, Math.min(20, Math.round(cfg.params.cols ?? 8)));
-  const rows = Math.max(2, Math.min(20, Math.round(cfg.params.rows ?? 6)));
-  const pitch = cfg.params.pitchMm ?? 2.54;
+  const isRound = (cfg.variants?.shape ?? 'rect') === 'round';
+  const pitch = Math.max(1.27, cfg.params.pitchMm ?? 2.54);
   const holeR = Math.max(0.3, (cfg.params.holeDia ?? 1.2) / 2);
+  const clampedR = Math.min(holeR, pitch * 0.42);
   const thick = cfg.params.thicknessMm ?? 2.0;
   const standoffH = Math.max(0.5, cfg.params.standoffHeight ?? 3.5);
   const flushBool = Boolean(cfg.variants?.flushBool);
 
-  const w = (cols + 1) * pitch;
-  const d = (rows + 1) * pitch;
-  const shape = roundedRectShape(w, d, 1.2);
-
+  // Dimensions in cm (converted to mm), auto-filling maximum 2.54 mm pitch holes inside a clean 1.8 mm margin
+  const w = Math.max(10, Math.min(80, (cfg.params.widthCm ?? 3.0) * 10));
+  const d = isRound ? w : Math.max(10, Math.min(80, (cfg.params.heightCm ?? 2.0) * 10));
+  const edgeMargin = 1.8;
+  const cols = Math.max(2, Math.floor((w - edgeMargin * 2) / pitch) + 1);
+  const rows = Math.max(2, Math.floor((d - edgeMargin * 2) / pitch) + 1);
   const startX = -((cols - 1) * pitch) / 2;
   const startY = -((rows - 1) * pitch) / 2;
+  const rad = w / 2;
+  const maxHoleDist = Math.max(1.0, rad - edgeMargin - clampedR);
+
+  // Collect valid hole centers (clipped to circle when Round)
+  const holeCenters = [];
   for (let c = 0; c < cols; c++) {
     for (let r = 0; r < rows; r++) {
-      const hole = new THREE.Path();
-      hole.absarc(startX + c * pitch, startY + r * pitch, Math.min(holeR, pitch * 0.42), 0, Math.PI * 2, true);
-      shape.holes.push(hole);
+      const hx = startX + c * pitch;
+      const hz = startY + r * pitch;
+      if (isRound && Math.hypot(hx, hz) > maxHoleDist) continue;
+      holeCenters.push([hx, hz]);
     }
   }
 
   if (flushBool) {
-    // Flush Bool mode: perfboard sits flush at Y = 0 and punches a clean pin-access cutout through the host
-    const board = extrudeVertical(shape, thick, 0, false);
+    // Flush Bool mode: perforate existing host wall directly (adds ZERO wall thickness) + etched border groove!
     const cutDepth = Math.max(tokens.hostThickness ?? 6, 4.0) + 3.0;
-    const cutW = Math.max(2, (cols - 0.15) * pitch);
-    const cutD = Math.max(2, (rows - 0.15) * pitch);
-    return [
-      {
-        geometry: board,
-        colorSlot: cfg.colorSlot,
-        role: 'core',
-      },
-      {
-        geometry: makeBox(cutW, cutDepth + 1.0, cutD, 0, -cutDepth, 0),
+    const holeCyls = holeCenters.map(([hx, hz]) =>
+      makeCylinder(clampedR, clampedR, cutDepth + 1.5, 12, hx, -cutDepth, hz)
+    );
+    const out = [];
+    if (holeCyls.length > 0) {
+      out.push({
+        geometry: mergeNormalized(holeCyls),
         isHostCutout: true,
         role: 'cutout',
-      },
-    ];
+      });
+    }
+    out.push({
+      geometry: isRound
+        ? makeCircleGroove(rad, 1.05, 0.6, 44)
+        : makeRectGroove(w, d, 1.05, 0.6, 1.2),
+      isHostCutout: true,
+      role: 'cutout',
+    });
+    return out;
   }
 
-  // Stand on Feet mode: perfboard elevated cleanly ABOVE the host surface for underside solder clearance
+  // Stand on Feet mode: elevated board cleanly ABOVE the host surface for underside solder clearance
+  let shape;
+  if (isRound) {
+    shape = new THREE.Shape();
+    shape.absarc(0, 0, rad, 0, Math.PI * 2, false);
+  } else {
+    shape = roundedRectShape(w, d, 1.2);
+  }
+  for (const [hx, hz] of holeCenters) {
+    const hole = new THREE.Path();
+    hole.absarc(hx, hz, clampedR, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+  }
+
   const board = extrudeVertical(shape, thick, standoffH, false);
   const standoffs = [];
-  const offX = w / 2 - 1.5;
-  const offZ = d / 2 - 1.5;
-  for (const sx of [-offX, offX]) {
-    for (const sz of [-offZ, offZ]) {
-      standoffs.push(makeBox(2.8, standoffH + 0.4, 2.8, sx, -0.2, sz));
+  if (isRound) {
+    const footR = Math.max(2.0, rad - 2.0);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      standoffs.push(
+        makeCylinder(1.5, 1.5, standoffH + 0.4, 16, Math.cos(a) * footR, -0.2, Math.sin(a) * footR)
+      );
+    }
+  } else {
+    const offX = w / 2 - 1.5;
+    const offZ = d / 2 - 1.5;
+    for (const sx of [-offX, offX]) {
+      for (const sz of [-offZ, offZ]) {
+        standoffs.push(makeBox(2.8, standoffH + 0.4, 2.8, sx, -0.2, sz));
+      }
     }
   }
 

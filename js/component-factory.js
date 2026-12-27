@@ -12,6 +12,7 @@ import { csgSubtract, csgUnion } from './csg-engine.js';
 import { getFilamentColor, state } from './state.js';
 
 import {
+  buildGamepadDpad,
   buildMxKey,
   buildPotentiometer,
   buildRotaryEncoder,
@@ -35,6 +36,7 @@ const BUILDERS = {
   mx_key: buildMxKey,
   rotary_encoder: buildRotaryEncoder,
   tactile_button: buildTactileButton,
+  gamepad_dpad: buildGamepadDpad,
   potentiometer: buildPotentiometer,
   ultrasonic_hcsr04: buildUltrasonicHcsr04,
   ir_sensor: buildIrSensor,
@@ -295,12 +297,13 @@ export function createComponentMeshGroup(compId, cfg, options = {}) {
     let mat;
     if (renderAsCutoutGuide) {
       mat = new THREE.MeshStandardMaterial({
-        color: 0xf43f5e,
+        color: 0xe07a9f,
         roughness: 0.35,
         metalness: 0.05,
         transparent: true,
-        opacity: isGhost ? 0.35 : 0.42,
+        opacity: isGhost ? 0.36 : 0.42,
         depthWrite: false,
+        depthTest: !isGhost,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
@@ -312,7 +315,9 @@ export function createComponentMeshGroup(compId, cfg, options = {}) {
         roughness: 0.48,
         metalness: 0.08,
         transparent: isGhost || part.previewOnly,
-        opacity: isGhost ? 0.5 : part.previewOnly ? 0.6 : 1.0,
+        opacity: isGhost ? 0.48 : part.previewOnly ? 0.6 : 1.0,
+        depthWrite: !isGhost,
+        depthTest: !isGhost,
         emissive: isSelected ? new THREE.Color(0x1d4ed8) : new THREE.Color(0x000000),
         emissiveIntensity: isSelected ? 0.28 : 0.0,
       });
@@ -321,20 +326,28 @@ export function createComponentMeshGroup(compId, cfg, options = {}) {
     const mesh = new THREE.Mesh(part.geometry, mat);
     mesh.castShadow = !isGhost && !renderAsCutoutGuide;
     mesh.receiveShadow = !isGhost;
+    if (isGhost) mesh.renderOrder = 15;
     mesh.userData = {
       colorSlot: part.colorSlot ?? cfg.colorSlot,
       previewOnly: Boolean(part.previewOnly) || Boolean(part.isHostCutout),
       isBool: renderAsCutoutGuide,
       role: part.role || 'core',
+      capGroup: part.capGroup || '',
     };
 
-    // Add wireframe outline on Bool/cutout volumes so cutouts stay clearly visible
-    if (renderAsCutoutGuide) {
+    // Add wireframe outline on Bool/cutout volumes AND on placement ghosts so flush Y<=0 parts stay clearly visible before clicking!
+    if (renderAsCutoutGuide || isGhost) {
       const edges = new THREE.EdgesGeometry(part.geometry, 25);
       const line = new THREE.LineSegments(
         edges,
-        new THREE.LineBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.85 })
+        new THREE.LineBasicMaterial({
+          color: renderAsCutoutGuide ? 0xe07a9f : 0x1b2121,
+          transparent: true,
+          opacity: isGhost ? 0.78 : 0.85,
+          depthTest: !isGhost,
+        })
       );
+      if (isGhost) line.renderOrder = 16;
       mesh.add(line);
     }
 

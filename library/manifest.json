@@ -30,8 +30,15 @@
             { "value": "dsa", "label": "DSA Profile" },
             { "value": "cherry", "label": "Cherry Profile" },
             { "value": "dome", "label": "Dome Cap" },
+            { "value": "typewriter", "label": "Typewriter (Round)" },
             { "value": "none", "label": "Socket Only (No Cap)" }
           ]
+        },
+        {
+          "id": "hollowSkirt",
+          "label": "Hollow Side Skirt (Support-Free)",
+          "type": "checkbox",
+          "default": true
         },
         {
           "id": "previewOnlyCap",
@@ -47,7 +54,7 @@
       ],
       "params": [
         { "id": "keyUnitsX", "label": "Key Width (U)", "type": "number", "default": 1, "min": 1, "max": 3, "step": 0.25 },
-        { "id": "bezelHeight", "label": "Top Rim Height (mm)", "type": "number", "default": 0.6, "min": 0, "max": 4, "step": 0.2 }
+        { "id": "bezelHeight", "label": "Top Rim Height (mm)", "type": "number", "default": 0, "min": 0, "max": 4, "step": 0.2 }
       ]
     },
     {
@@ -102,8 +109,8 @@
     {
       "id": "tactile_button",
       "category": "inputs",
-      "name": "Tactile Button 12×12",
-      "description": "Fixed 12×12 mm tactile switch housing with round or square actuator cap.",
+      "name": "Push Button",
+      "description": "All standard maker push buttons: 6×6 & 12×12 tactile switches, Ø12/Ø16 panel-mount, and Ø24/Ø30 Sanwa arcade buttons.",
       "footprint": [1, 1],
       "defaultMode": "positive",
       "defaultColorSlot": 1,
@@ -111,19 +118,73 @@
       "defaultCapColorSlot": 2,
       "variants": [
         {
-          "id": "capShape",
-          "label": "Cap Shape",
+          "id": "buttonSize",
+          "label": "Button Type / Size",
           "type": "select",
-          "default": "round",
+          "default": "tac_12x12",
           "options": [
+            { "value": "tac_6x6", "label": "6×6 mm Tactile (PCB / Mini)" },
+            { "value": "tac_12x12", "label": "12×12 mm Tactile Switch" },
+            { "value": "panel_12", "label": "Ø12 mm Panel-Mount (PBS-33B)" },
+            { "value": "panel_16", "label": "Ø16 mm Panel-Mount (Metal/LED)" },
+            { "value": "arcade_24", "label": "Ø24 mm Arcade (Sanwa OBSF-24)" },
+            { "value": "arcade_30", "label": "Ø30 mm Arcade (Sanwa OBSF-30)" }
+          ]
+        },
+        {
+          "id": "capShape",
+          "label": "Cap / Plunger",
+          "type": "select",
+          "default": "none",
+          "options": [
+            { "value": "none", "label": "Cutout Only (No Cap)" },
             { "value": "round", "label": "Round Plunger" },
-            { "value": "square", "label": "Square Plunger" },
-            { "value": "none", "label": "Housing Only" }
+            { "value": "square", "label": "Square Plunger" }
           ]
         }
       ],
       "params": [
         { "id": "capHeight", "label": "Cap Height (mm)", "type": "number", "default": 6, "min": 2, "max": 16, "step": 0.5 }
+      ]
+    },
+    {
+      "id": "gamepad_dpad",
+      "category": "inputs",
+      "name": "Gamepad D-Pad (4× 6×6)",
+      "description": "Flush Game Boy / NES style D-Pad cutout with 4× underside 6×6 mm tactile switch pockets, etched dish ring, and printable captive rocker cross.",
+      "footprint": [2, 2],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "hasCapColor": true,
+      "defaultCapColorSlot": 3,
+      "variants": [
+        {
+          "id": "dpadStyle",
+          "label": "D-Pad Cap Style",
+          "type": "select",
+          "default": "cross",
+          "options": [
+            { "value": "cross", "label": "Classic Cross (NES / GB)" },
+            { "value": "disc", "label": "8-Way Disc Hybrid" },
+            { "value": "none", "label": "Cutout Only (No Cap)" }
+          ]
+        },
+        {
+          "id": "headerFit",
+          "label": "Header Retention",
+          "type": "select",
+          "default": "press_fit",
+          "options": [
+            { "value": "press_fit", "label": "Press-Fit (Snap + Key)" },
+            { "value": "screws", "label": "4× M2 Corner Screws" },
+            { "value": "glue", "label": "Drop-In (Glue Fit)" }
+          ]
+        }
+      ],
+      "params": [
+        { "id": "dpadSize", "label": "Cross Span (mm)", "type": "number", "default": 26, "min": 18, "max": 36, "step": 1 },
+        { "id": "armWidth", "label": "Arm Width (mm)", "type": "number", "default": 8.4, "min": 6, "max": 12, "step": 0.4 },
+        { "id": "capHeight", "label": "Cap Height (mm)", "type": "number", "default": 4.2, "min": 2.5, "max": 8, "step": 0.5 }
       ]
     },
     {
@@ -162,7 +223,7 @@
       "defaultColorSlot": 1,
       "variants": [],
       "params": [
-        { "id": "bezelHeight", "label": "Bezel Collar (mm)", "type": "number", "default": 5, "min": 2, "max": 14, "step": 0.5 },
+        { "id": "bezelHeight", "label": "Bezel Collar (mm)", "type": "number", "default": 0, "min": 0, "max": 14, "step": 0.5 },
         { "id": "clearance", "label": "Ring Clearance (mm)", "type": "number", "default": 0.25, "min": 0, "max": 0.8, "step": 0.05 }
       ]
     },
@@ -177,7 +238,7 @@
       "variants": [],
       "params": [
         { "id": "apertureDia", "label": "Aperture Dia (mm)", "type": "number", "default": 5.2, "min": 3, "max": 12, "step": 0.2 },
-        { "id": "shroudHeight", "label": "Shroud Height (mm)", "type": "number", "default": 6, "min": 1, "max": 15, "step": 0.5 }
+        { "id": "shroudHeight", "label": "Shroud Height (mm)", "type": "number", "default": 0, "min": 0, "max": 15, "step": 0.5 }
       ]
     },
     {
@@ -197,7 +258,7 @@
         }
       ],
       "params": [
-        { "id": "bezelHeight", "label": "Bezel Height (mm)", "type": "number", "default": 4.5, "min": 2, "max": 10, "step": 0.5 }
+        { "id": "bezelHeight", "label": "Bezel Height (mm)", "type": "number", "default": 0, "min": 0, "max": 10, "step": 0.5 }
       ]
     },
     {
@@ -230,7 +291,7 @@
         }
       ],
       "params": [
-        { "id": "bezelHeight", "label": "Bezel Height (mm)", "type": "number", "default": 2.2, "min": 0.5, "max": 8, "step": 0.2 },
+        { "id": "bezelHeight", "label": "Bezel Height (mm)", "type": "number", "default": 0, "min": 0, "max": 8, "step": 0.2 },
         { "id": "borderWidth", "label": "Bezel Rim (mm)", "type": "number", "default": 2.4, "min": 1.2, "max": 8, "step": 0.2 }
       ]
     },
@@ -270,6 +331,16 @@
       "defaultColorSlot": 4,
       "variants": [
         {
+          "id": "shape",
+          "label": "Board Shape",
+          "type": "select",
+          "default": "rect",
+          "options": [
+            { "value": "rect", "label": "Rectangle" },
+            { "value": "round", "label": "Round / Disc" }
+          ]
+        },
+        {
           "id": "flushBool",
           "label": "Flush Bool Cutout (off = Stand on Feet)",
           "type": "checkbox",
@@ -277,8 +348,8 @@
         }
       ],
       "params": [
-        { "id": "cols", "label": "Grid Cols", "type": "number", "default": 8, "min": 2, "max": 20, "step": 1 },
-        { "id": "rows", "label": "Grid Rows", "type": "number", "default": 6, "min": 2, "max": 20, "step": 1 },
+        { "id": "widthCm", "label": "Width / Dia (cm)", "type": "number", "default": 3.0, "min": 1.0, "max": 8.0, "step": 0.5 },
+        { "id": "heightCm", "label": "Height (cm)", "type": "number", "default": 2.0, "min": 1.0, "max": 8.0, "step": 0.5 },
         { "id": "pitchMm", "label": "Pitch (mm)", "type": "number", "default": 2.54, "min": 1.27, "max": 5.08, "step": 0.01 },
         { "id": "holeDia", "label": "Hole Dia (mm)", "type": "number", "default": 1.2, "min": 0.6, "max": 3.0, "step": 0.1 },
         { "id": "thicknessMm", "label": "Board Thick (mm)", "type": "number", "default": 2.0, "min": 1.0, "max": 6.0, "step": 0.2 },
@@ -357,7 +428,7 @@
       ],
       "params": [
         { "id": "borderWidth", "label": "Outer Border (mm)", "type": "number", "default": 1.8, "min": 0, "max": 6, "step": 0.2 },
-        { "id": "bezelHeight", "label": "Bezel Height (mm)", "type": "number", "default": 2.0, "min": 0.5, "max": 8, "step": 0.5 },
+        { "id": "bezelHeight", "label": "Bezel Height (mm)", "type": "number", "default": 0, "min": 0, "max": 8, "step": 0.5 },
         { "id": "cutDepth", "label": "Cut Depth (mm)", "type": "number", "default": 12, "min": 4, "max": 30, "step": 1 }
       ]
     },
@@ -374,7 +445,7 @@
         { "id": "slotWidth", "label": "Slot Width (mm)", "type": "number", "default": 6.0, "min": 3, "max": 20, "step": 0.5 },
         { "id": "slotLength", "label": "Slot Length (mm)", "type": "number", "default": 12.0, "min": 4, "max": 40, "step": 1 },
         { "id": "borderWidth", "label": "Outer Border (mm)", "type": "number", "default": 2.2, "min": 0, "max": 6, "step": 0.2 },
-        { "id": "bezelHeight", "label": "Collar Height (mm)", "type": "number", "default": 3.0, "min": 0.5, "max": 10, "step": 0.5 },
+        { "id": "bezelHeight", "label": "Collar Height (mm)", "type": "number", "default": 0, "min": 0, "max": 10, "step": 0.5 },
         { "id": "cutDepth", "label": "Cut Depth (mm)", "type": "number", "default": 12, "min": 4, "max": 30, "step": 1 }
       ]
     },
@@ -491,7 +562,7 @@
           "id": "textValue",
           "label": "Text",
           "type": "hidden",
-          "default": "CASEY"
+          "default": "Text"
         },
         {
           "id": "textFont",

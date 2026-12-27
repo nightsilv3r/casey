@@ -984,13 +984,22 @@ export class SceneManager {
     const wallsOnBottom =
       state.host.boxMode && (state.host.wallsOn || 'bottom') === 'bottom' && state.host.shape !== 'sphere';
     if (state.host.showTopShell !== false) {
+      const flatTopLid = !state.host.boxMode || wallsOnBottom;
+      const dims = getHostDimensions(state.host, state.tokens);
+      const thick = Math.max(1.5, state.host.thickness);
+      const topBottomY = !flatTopLid
+        ? null
+        : state.host.shape === 'cube'
+        ? dims.cubeHeight / 2 - thick
+        : -thick;
       const helper = createHostGridHelper(state.host, state.tokens, {
         includeSides: !wallsOnBottom,
+        bottomY: topBottomY,
       });
       this.gridOverlayGroup.add(helper);
     }
 
-    // Also show matching snap grid on the Bottom Part in Box Mode (floor + Bottom Tub outer side walls, or lower hemisphere)
+    // Also show matching snap grid on the Bottom Part in Box Mode (floor + underside + Bottom Tub outer side walls, or lower hemisphere)
     if (this.bottomPlateMesh) {
       if (state.host.shape === 'square' || state.host.shape === 'circle' || state.host.shape === 'cube') {
         const dims = getHostDimensions(state.host, state.tokens);
@@ -1003,6 +1012,7 @@ export class SceneManager {
         const bottomGrid = createHostGridHelper(gridHost, state.tokens, {
           includeSides: wallsOnBottom,
           sideRange: [0, Math.max(2, tubH - 2.4)],
+          bottomY: -2.4,
         });
         bottomGrid.position.set(
           this.bottomPlateOffset.x,
@@ -1198,7 +1208,7 @@ export class SceneManager {
     return bySlot;
   }
 
-  _raycastSurfaces(footprint = [1, 1], componentId = null, cfg = null) {
+  _raycastSurfaces(footprint = [1, 1], componentId = null, cfg = null, grabOffset = null) {
     const colliders = [];
     if (this.rawHostCollider && state.host.showTopShell !== false) colliders.push(this.rawHostCollider);
     if (this.rawBottomCollider) colliders.push(this.rawBottomCollider);
@@ -1214,6 +1224,14 @@ export class SceneManager {
       .clone()
       .transformDirection(hit.object.matrixWorld)
       .normalize();
+
+    // Preserve cursor-to-center grab offset on the same face so grabbing a Move arrow or part edge never jumps!
+    if (grabOffset && target === grabOffset.target && worldNormal.dot(grabOffset.normal) > 0.7) {
+      const tangentOffset = grabOffset.offset
+        .clone()
+        .addScaledVector(worldNormal, -grabOffset.offset.dot(worldNormal));
+      localPoint.add(tangentOffset);
+    }
 
     const snapped = snapToHostSurface(
       localPoint,
@@ -1292,6 +1310,27 @@ export class SceneManager {
     };
   }
 
+  _beginInstanceDrag(inst) {
+    this._draggingInstance = inst;
+    this._hasDragged = false;
+    this._dragGrabOffset = null;
+    const meshGroup = this.instanceMeshes.get(inst.id);
+    if (meshGroup) {
+      const normal = new THREE.Vector3(...(inst.normal || [0, 1, 0])).normalize();
+      const dragPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, meshGroup.position);
+      const grabPt = new THREE.Vector3();
+      if (this.raycaster.ray.intersectPlane(dragPlane, grabPt)) {
+        this._dragGrabOffset = {
+          target: inst.target || 'host',
+          normal,
+          offset: meshGroup.position.clone().sub(grabPt),
+        };
+      }
+    }
+    this.controls.enabled = false;
+    this.canvas.style.cursor = 'grabbing';
+  }
+
   _bindPointerEvents() {
     this.canvas.addEventListener('pointerdown', (e) => {
       this._cameraAnim = null;
@@ -1335,10 +1374,7 @@ export class SceneManager {
               return;
             }
           } else if (inst && role === 'move') {
-            this._draggingInstance = inst;
-            this._hasDragged = false;
-            this.controls.enabled = false;
-            this.canvas.style.cursor = 'grabbing';
+            this._beginInstanceDrag(inst);
             return;
           }
         }
@@ -1354,10 +1390,7 @@ export class SceneManager {
             state.selectedInstanceId = instId;
             emit('selection-changed', instId);
           }
-          this._draggingInstance = inst;
-          this._hasDragged = false;
-          this.controls.enabled = false;
-          this.canvas.style.cursor = 'grabbing';
+          this._beginInstanceDrag(inst);
         }
       }
     });
@@ -1416,7 +1449,8 @@ export class SceneManager {
           const snapHit = this._raycastSurfaces(
             fp,
             this._draggingInstance.componentId,
-            this._draggingInstance.config
+            this._draggingInstance.config,
+            this._dragGrabOffset
           );
           const meshGroup = this.instanceMeshes.get(this._draggingInstance.id);
           const unusedGroupEl = document.querySelector('.scene-host-group.unused-group');
@@ -1573,6 +1607,7 @@ export class SceneManager {
       if (hostHits.length > 0) {
         const clickedBottom = Boolean(hostHits[0].object.userData.isBottomPlate);
         this.focusHostPart(clickedBottom ? 'bottom' : 'host');
+        emit('host-selected-in-scene', clickedBottom ? 'bottom' : 'host');
       } else {
         this.focusHostPart('center');
       }

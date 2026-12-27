@@ -18,6 +18,7 @@ const COMP_ICONS = {
   mx_key: 'keyboard_alt',
   rotary_encoder: 'tune',
   tactile_button: 'radio_button_checked',
+  gamepad_dpad: 'gamepad',
   potentiometer: 'linear_scale',
   ultrasonic_hcsr04: 'sensors',
   ir_sensor: 'visibility',
@@ -350,6 +351,61 @@ export class UIManager {
     this.el.libraryCount.textContent = String(shownCount);
   }
 
+  _createM3SliderRow(labelText, value, { min = 0, max = 100, step = 1 } = {}, onChange) {
+    const field = document.createElement('div');
+    field.className = 'm3-slider-field';
+
+    const header = document.createElement('div');
+    header.className = 'm3-slider-header';
+    const lbl = document.createElement('label');
+    lbl.textContent = labelText;
+
+    const num = document.createElement('input');
+    num.type = 'number';
+    num.className = 'm3-slider-num';
+    num.value = value;
+    num.min = min;
+    num.max = max;
+    num.step = step;
+
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.className = 'm3-slider';
+    slider.min = min;
+    slider.max = max;
+    slider.step = step;
+    slider.value = value;
+
+    const syncTrack = (v) => {
+      const span = Math.max(1e-6, max - min);
+      const pct = Math.max(0, Math.min(100, ((v - min) / span) * 100));
+      slider.style.setProperty('--slider-pct', `${pct}%`);
+    };
+    syncTrack(Number(value));
+
+    slider.addEventListener('input', () => {
+      const v = parseFloat(slider.value);
+      if (!Number.isNaN(v)) {
+        num.value = v;
+        syncTrack(v);
+        onChange(v);
+      }
+    });
+
+    num.addEventListener('input', () => {
+      const v = parseFloat(num.value);
+      if (!Number.isNaN(v)) {
+        slider.value = Math.max(min, Math.min(max, v));
+        syncTrack(v);
+        onChange(v);
+      }
+    });
+
+    header.append(lbl, num);
+    field.append(header, slider);
+    return field;
+  }
+
   renderConfigurator() {
     if (isHostComponentId(state.activeComponentId)) {
       this._renderHostConfigurator();
@@ -428,29 +484,25 @@ export class UIManager {
       this._renderCapIconPicker(def.id === 'rotary_encoder' ? 'Knob Icon' : 'Keycap Icon');
     }
 
-    // Parameters
+    // Parameters -> Material Design 3 Sliders with synced numeric value pills
     const params = def.params || [];
     this.el.paramsSection.classList.toggle('hidden', params.length === 0);
     this.el.paramsContainer.innerHTML = '';
     for (const p of params) {
-      const row = document.createElement('div');
-      row.className = 'param-row';
-      const label = document.createElement('label');
-      label.textContent = p.label;
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.value = state.config.params[p.id] ?? p.default;
-      if (p.min !== undefined) input.min = p.min;
-      if (p.max !== undefined) input.max = p.max;
-      if (p.step !== undefined) input.step = p.step;
-      input.addEventListener('input', () => {
-        const val = parseFloat(input.value);
-        if (!Number.isNaN(val)) {
-          state.config.params[p.id] = val;
+      const val = state.config.params[p.id] ?? p.default;
+      const row = this._createM3SliderRow(
+        p.label,
+        val,
+        {
+          min: p.min ?? 0,
+          max: p.max ?? Math.max(10, val * 2),
+          step: p.step ?? 0.5,
+        },
+        (v) => {
+          state.config.params[p.id] = v;
           emit('config-changed');
         }
-      });
-      row.append(label, input);
+      );
       this.el.paramsContainer.appendChild(row);
     }
 
@@ -519,14 +571,27 @@ export class UIManager {
         ? 'Search 300+ Material Icons or type any name...'
         : kind === 'emoji'
         ? 'Search 200+ Emojis (e.g. cat, fire, music) or paste...'
-        : 'Type custom text (e.g. CASEY, VOL, MUTE)...';
+        : 'Type custom text...';
     if (kind === 'text') {
-      searchInput.value = state.config.variants.textValue ?? 'CASEY';
+      if (state.config.variants.textValue === undefined) {
+        state.config.variants.textValue = 'Text';
+      }
+      searchInput.value = state.config.variants.textValue;
     }
     searchRow.appendChild(searchInput);
     wrap.appendChild(searchRow);
 
-    // Font selector dropdown when Text mode is active
+    let textPreviewEl = null;
+    const updateTextPreview = () => {
+      if (!textPreviewEl) return;
+      const font = state.config.variants.textFont || 'Roboto Flex';
+      const val = state.config.variants.textValue ?? 'Text';
+      textPreviewEl.style.fontFamily = `"${font}", sans-serif`;
+      textPreviewEl.textContent = val.trim().length > 0 ? val : 'Text';
+      textPreviewEl.classList.toggle('empty', val.trim().length === 0);
+    };
+
+    // Font selector dropdown + live font preview when Text mode is active
     if (kind === 'text') {
       const fontRow = document.createElement('div');
       fontRow.className = 'param-row';
@@ -554,20 +619,29 @@ export class UIManager {
         if (document.fonts && document.fonts.load) {
           await document.fonts.load(`800 58px "${fontSel.value}"`).catch(() => {});
         }
+        updateTextPreview();
         emit('config-changed');
       });
       fontRow.append(fontLbl, fontSel);
       wrap.appendChild(fontRow);
+
+      textPreviewEl = document.createElement('div');
+      textPreviewEl.className = 'text-font-preview';
+      wrap.appendChild(textPreviewEl);
+      updateTextPreview();
     }
 
-    const grid = document.createElement('div');
-    grid.className = 'icon-picker-grid';
-    if (kind === 'text') grid.style.gridTemplateColumns = 'repeat(3, 1fr)';
-    wrap.appendChild(grid);
-
-    const TEXT_PRESETS = ['CASEY', 'VOL', 'MUTE', 'REC', 'PLAY', 'ON', 'OFF', 'AUX', 'USB'];
+    const grid = kind === 'text' ? null : document.createElement('div');
+    if (grid) {
+      grid.className = 'icon-picker-grid';
+      wrap.appendChild(grid);
+    }
 
     const renderGrid = (q = '') => {
+      if (!grid) {
+        updateTextPreview();
+        return;
+      }
       grid.innerHTML = '';
       const query = q.trim().toLowerCase();
       if (kind === 'material') {
@@ -608,24 +682,6 @@ export class UIManager {
           btn.addEventListener('click', () => {
             state.config.variants.emojiValue = em;
             renderGrid(searchInput.value);
-            emit('config-changed');
-          });
-          grid.appendChild(btn);
-        }
-      } else {
-        const activeText = state.config.variants.textValue || 'CASEY';
-        for (const txt of TEXT_PRESETS) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = `icon-pick-cell ${txt === activeText ? 'active' : ''}`;
-          btn.style.fontFamily = 'var(--font-mono)';
-          btn.style.fontSize = '11px';
-          btn.style.fontWeight = '700';
-          btn.textContent = txt;
-          btn.addEventListener('click', () => {
-            state.config.variants.textValue = txt;
-            searchInput.value = txt;
-            renderGrid();
             emit('config-changed');
           });
           grid.appendChild(btn);
@@ -707,7 +763,7 @@ export class UIManager {
         } else if (opt.value === 'emoji') {
           state.config.variants.capIconValue = '⚡';
         } else if (opt.value === 'text') {
-          state.config.variants.capIconValue = titleLabel.includes('Knob') ? 'VOL' : 'ESC';
+          state.config.variants.capIconValue = 'Text';
         }
         this.renderConfigurator();
         emit('config-changed');
@@ -775,14 +831,27 @@ export class UIManager {
           ? 'Search 300+ Material Icons or type any name...'
           : kind === 'emoji'
           ? 'Search 200+ Emojis (e.g. cat, fire) or paste...'
-          : 'Type legend (e.g. ESC, MUTE, VOL)...';
+          : 'Type custom text...';
       if (kind === 'text') {
-        searchInput.value = state.config.variants.capIconValue ?? 'ESC';
+        if (state.config.variants.capIconValue === undefined) {
+          state.config.variants.capIconValue = 'Text';
+        }
+        searchInput.value = state.config.variants.capIconValue;
       }
       searchRow.appendChild(searchInput);
       wrap.appendChild(searchRow);
 
-      // Font selector dropdown when Text mode is active on Keycaps / Knobs
+      let capTextPreviewEl = null;
+      const updateCapTextPreview = () => {
+        if (!capTextPreviewEl) return;
+        const font = state.config.variants.capIconFont || 'Roboto Flex';
+        const val = state.config.variants.capIconValue ?? 'Text';
+        capTextPreviewEl.style.fontFamily = `"${font}", sans-serif`;
+        capTextPreviewEl.textContent = val.trim().length > 0 ? val : 'Text';
+        capTextPreviewEl.classList.toggle('empty', val.trim().length === 0);
+      };
+
+      // Font selector dropdown + live font preview when Text mode is active on Keycaps / Knobs
       if (kind === 'text') {
         const fontRow = document.createElement('div');
         fontRow.className = 'param-row';
@@ -810,20 +879,29 @@ export class UIManager {
           if (document.fonts && document.fonts.load) {
             await document.fonts.load(`800 58px "${fontSel.value}"`).catch(() => {});
           }
+          updateCapTextPreview();
           emit('config-changed');
         });
         fontRow.append(fontLbl, fontSel);
         wrap.appendChild(fontRow);
+
+        capTextPreviewEl = document.createElement('div');
+        capTextPreviewEl.className = 'text-font-preview';
+        wrap.appendChild(capTextPreviewEl);
+        updateCapTextPreview();
       }
 
-      const grid = document.createElement('div');
-      grid.className = 'icon-picker-grid';
-      if (kind === 'text') grid.style.gridTemplateColumns = 'repeat(4, 1fr)';
-      wrap.appendChild(grid);
-
-      const CAP_TEXT_QUICK = ['ESC', 'MUTE', 'VOL', 'REC', 'PLAY', 'F1', 'A', '1'];
+      const grid = kind === 'text' ? null : document.createElement('div');
+      if (grid) {
+        grid.className = 'icon-picker-grid';
+        wrap.appendChild(grid);
+      }
 
       const renderGrid = (q = '') => {
+        if (!grid) {
+          updateCapTextPreview();
+          return;
+        }
         grid.innerHTML = '';
         const query = q.trim().toLowerCase();
         const activeVal =
@@ -863,23 +941,6 @@ export class UIManager {
             btn.addEventListener('click', () => {
               state.config.variants.capIconValue = em;
               renderGrid(searchInput.value);
-              emit('config-changed');
-            });
-            grid.appendChild(btn);
-          }
-        } else {
-          for (const txt of CAP_TEXT_QUICK) {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = `icon-pick-cell ${txt === activeVal ? 'active' : ''}`;
-            btn.style.fontFamily = 'var(--font-mono)';
-            btn.style.fontSize = '10.5px';
-            btn.style.fontWeight = '700';
-            btn.textContent = txt;
-            btn.addEventListener('click', () => {
-              state.config.variants.capIconValue = txt;
-              searchInput.value = txt;
-              renderGrid();
               emit('config-changed');
             });
             grid.appendChild(btn);
@@ -1091,12 +1152,42 @@ export class UIManager {
           o.selected = (h.screwPreset || 'm3') === opt.value;
           scrSel.appendChild(o);
         }
+        const scrDefaults = {
+          m2: { headDia: 4.2, headDepth: 2.0 },
+          m2_5: { headDia: 5.0, headDepth: 2.4 },
+          m3: { headDia: 6.0, headDepth: 2.8 },
+          m4: { headDia: 7.6, headDepth: 3.6 },
+        };
         scrSel.addEventListener('change', () => {
           h.screwPreset = scrSel.value;
+          const d = scrDefaults[scrSel.value] || scrDefaults.m3;
+          h.screwHeadDia = d.headDia;
+          h.screwHeadDepth = d.headDepth;
+          this._renderHostConfigurator();
           onHostEdit();
         });
         scrRow.append(scrLbl, scrSel);
         this.el.variantsContainer.appendChild(scrRow);
+
+        // Outer Screw-Head Counterbore Bool toggle + custom Head Dia / Depth
+        const cbOn = h.screwCounterbore ?? true;
+        addSwitch('Screw Head Counterbore (Outer Bool)', cbOn, (val) => {
+          h.screwCounterbore = val;
+          this._renderHostConfigurator();
+          onHostEdit();
+        });
+        if (cbOn) {
+          const def = scrDefaults[h.screwPreset || 'm3'] || scrDefaults.m3;
+          const addSmallNum = (label, val, { min, max, step }, onVal) => {
+            const row = this._createM3SliderRow(label, val, { min, max, step }, (n) => {
+              onVal(n);
+              onHostEdit();
+            });
+            this.el.variantsContainer.appendChild(row);
+          };
+          addSmallNum('Head Bool Dia (mm)', h.screwHeadDia ?? def.headDia, { min: 2.5, max: 14, step: 0.2 }, (v) => (h.screwHeadDia = v));
+          addSmallNum('Head Bool Depth (mm)', h.screwHeadDepth ?? def.headDepth, { min: 0.6, max: 10, step: 0.2 }, (v) => (h.screwHeadDepth = v));
+        }
       }
     }
 
@@ -1126,28 +1217,14 @@ export class UIManager {
       this.el.variantsContainer.appendChild(addMagBtn);
     }
 
-    // Parameters section -> Live Host Geometry Parameters
+    // Parameters section -> Live Host Geometry M3 Sliders
     this.el.paramsSection.classList.remove('hidden');
     this.el.paramsContainer.innerHTML = '';
     const addNumber = (labelText, value, { min, max, step }, onChange) => {
-      const row = document.createElement('div');
-      row.className = 'param-row';
-      const lbl = document.createElement('label');
-      lbl.textContent = labelText;
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.value = value;
-      input.min = min;
-      input.max = max;
-      input.step = step;
-      input.addEventListener('input', () => {
-        const v = parseFloat(input.value);
-        if (!Number.isNaN(v)) {
-          onChange(v);
-          onHostEdit();
-        }
+      const row = this._createM3SliderRow(labelText, value, { min, max, step }, (v) => {
+        onChange(v);
+        onHostEdit();
       });
-      row.append(lbl, input);
       this.el.paramsContainer.appendChild(row);
     };
 
@@ -1179,6 +1256,7 @@ export class UIManager {
     if (h.boxMode) {
       addNumber('Enclosure Depth (mm)', h.depth, { min: 6, max: 80, step: 1 }, (v) => (h.depth = v));
       addNumber('Wall Thickness (mm)', h.wall, { min: 1.2, max: 10, step: 0.2 }, (v) => (h.wall = v));
+      addNumber('Shell Fit Clearance (mm)', h.lidClearance ?? 0.45, { min: 0.1, max: 1.5, step: 0.05 }, (v) => (h.lidClearance = v));
     }
 
     this.renderColorSlotPicker();

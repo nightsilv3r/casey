@@ -3,9 +3,12 @@ import { csgSubtract, csgUnion } from '../../js/csg-engine.js';
 import { buildGlyphExtrusionGeometries } from '../layout/builders.js';
 import {
   makeBox,
+  makeCircleGroove,
   makeCylinder,
   makeRectFrame,
+  makeRectGroove,
   makeRing,
+  makeTaperedRoundedBox,
   mergeNormalized,
   roundedRectShape,
   extrudeVertical,
@@ -25,10 +28,13 @@ export function buildMxKey(cfg, tokens) {
   const gap = Math.max(0, tokens.gapMm ?? 0);
   const unitsX = cfg.params.keyUnitsX ?? 1;
   const clearance = cfg.params.socketClearance ?? 0.05;
-  const bezelH = Math.max(0, cfg.params.bezelHeight ?? 0.6);
+  const bezelH = Math.max(0, cfg.params.bezelHeight ?? 0);
   const skirtDepth = Math.max(1.5, cfg.skirtDepth ?? 3.0);
   const outerW = Math.max(17.5, unitsX * u + Math.max(0, unitsX - 1) * gap - 0.5);
   const outerD = Math.max(17.5, u - 0.5);
+  const isFlush = bezelH <= 0.01;
+  const frameW = isFlush ? Math.max(16.0, outerW - 2.2) : outerW;
+  const frameD = isFlush ? Math.max(16.0, outerD - 2.2) : outerD;
 
   const hole = 14.0 + clearance * 2;        // 14.1 mm default for FDM snap-fit
   const clipRelief = 15.6 + clearance * 2;  // 15.7 mm underside relief for MX snap-clips
@@ -38,7 +44,7 @@ export function buildMxKey(cfg, tokens) {
   const cutDepth = Math.max(tokens.hostThickness ?? 6, skirtDepth) + 3.0;
 
   // 1. Exact 1.5 mm top snap-in retention lip (14.0 × 14.0 mm opening)
-  const snapLip = makeRectFrame(outerW, outerD, hole, hole, lipThickness, lipBottomY, 1.2);
+  const snapLip = makeRectFrame(frameW, frameD, hole, hole, lipThickness, lipBottomY, 1.0);
   parts.push({
     geometry: snapLip,
     colorSlot: cfg.colorSlot,
@@ -49,56 +55,145 @@ export function buildMxKey(cfg, tokens) {
   const lowerSkirtH = lipBottomY - (-skirtDepth);
   if (lowerSkirtH > 0.1) {
     parts.push({
-      geometry: makeRectFrame(outerW, outerD, clipRelief, clipRelief, lowerSkirtH + 0.15, -skirtDepth, 1.2),
+      geometry: makeRectFrame(frameW, frameD, clipRelief, clipRelief, lowerSkirtH + 0.15, -skirtDepth, 1.0),
       colorSlot: cfg.colorSlot,
       role: 'skirt',
     });
   }
 
-  // 3. Automatic Stepped Host Cutout (two separate manifold primitives for reliable three-bvh-csg):
-  //    - Upper 14×14 mm opening through the top 1.5 mm lip
-  //    - Lower 15.6×15.6 mm snap-clip relief undercut from lipBottomY down through the host plate
+  // 3. Automatic Stepped Host Cutout + Flush Graphic Frame Groove (zero-support face-down printing!)
   const upperCut = makeBox(hole, lipThickness + 2.0, hole, 0, lipBottomY - 0.1, 0);
   const reliefH = Math.max(2.0, lipBottomY - (-cutDepth));
   const lowerReliefCut = makeBox(clipRelief, reliefH, clipRelief, 0, -cutDepth, 0);
   parts.push({ geometry: upperCut, isHostCutout: true });
   parts.push({ geometry: lowerReliefCut, isHostCutout: true });
+  if (isFlush) {
+    parts.push({ geometry: makeRectGroove(outerW, outerD, 1.05, 0.6, 1.2), isHostCutout: true });
+  }
 
-  // 4. Optional Keycap variant (watertight CSG union + real Cherry MX '+' stem cavity!)
+  // 4. Optional Keycap variant (toggleable Hollow Side Skirt vs Open Floating Stem!)
   const capType = cfg.variants.keycap ?? 'dsa';
   if (capType !== 'none') {
-    const capW = Math.max(14.5, outerW - 1.2);
-    const capD = Math.max(14.5, outerD - 1.2);
-    const capGeos = [];
-    const stemBottomY = topY + 0.4;
-    const capBaseY = topY + 4.4;
+    const hollowSkirt = cfg.variants.hollowSkirt ?? true;
+    const capW = Math.max(15.2, outerW - 0.8);
+    const capD = Math.max(15.2, outerD - 0.8);
+    const stemBottomY = topY + 0.6;
+    const wallT = 1.45;
+    const roofT = 2.5;
+    let solidCap;
 
-    // Outer Ø5.6 mm stem cylinder (overlaps +0.5 mm into cap base for watertight union)
-    capGeos.push(makeCylinder(2.8, 2.8, 4.5, 24, 0, stemBottomY, 0));
+    if (hollowSkirt) {
+      let outerShell;
+      let innerCav;
+      let stemH;
 
-    if (capType === 'dsa') {
-      const base = makeBox(capW, 2.35, capD, 0, capBaseY, 0);
-      const mid = makeBox(capW - 2.2, 2.55, capD - 2.2, 0, capBaseY + 2.2, 0);
-      const top = makeBox(capW - 4.0, 1.6, capD - 4.0, 0, capBaseY + 4.6, 0);
-      capGeos.push(base, mid, top);
-    } else if (capType === 'cherry') {
-      const base = makeBox(capW, 3.2, capD, 0, capBaseY, 0);
-      const top = makeBox(capW - 3.6, 3.4, capD - 3.6, 0, capBaseY + 2.6, -0.4);
-      top.rotateX(0.11);
-      capGeos.push(base, top);
-    } else if (capType === 'dome') {
-      // Closed watertight sphere scaled into a smooth dome cap
-      const dome = new THREE.SphereGeometry(Math.min(capW, capD) * 0.48, 24, 16);
-      dome.scale(1, 0.52, 1);
-      dome.translate(0, capBaseY + 2.2, 0);
-      capGeos.push(dome);
+      if (capType === 'dsa') {
+        const capH = 7.6;
+        const topW = Math.max(11.0, capW - 4.2);
+        const topD = Math.max(11.0, capD - 4.2);
+        outerShell = makeTaperedRoundedBox(capW, capD, topW, topD, capH, stemBottomY, 1.8);
+        innerCav = makeTaperedRoundedBox(
+          capW - wallT * 2,
+          capD - wallT * 2,
+          Math.max(7.2, topW - wallT * 2),
+          Math.max(7.2, topD - wallT * 2),
+          capH - roofT + 0.5,
+          stemBottomY - 0.5,
+          0.7
+        );
+        stemH = capH - roofT + 0.8;
+      } else if (capType === 'cherry') {
+        const capH = 8.4;
+        const topW = Math.max(10.8, capW - 4.4);
+        const topD = Math.max(10.4, capD - 4.6);
+        outerShell = makeTaperedRoundedBox(capW, capD, topW, topD, capH, stemBottomY, 1.5, -0.7, 0.10);
+        innerCav = makeTaperedRoundedBox(
+          capW - wallT * 2,
+          capD - wallT * 2,
+          Math.max(7.2, topW - wallT * 2),
+          Math.max(7.2, topD - wallT * 2),
+          capH - roofT + 0.5,
+          stemBottomY - 0.5,
+          0.6,
+          -0.5,
+          0.06
+        );
+        stemH = capH - roofT + 0.8;
+      } else if (capType === 'typewriter') {
+        // Oldschool Typewriter: round tapered hollow skirt + flat recessed face + vintage outer bezel rim
+        const capH = 7.4;
+        const rBot = Math.min(capW, capD) * 0.49;
+        const rTop = rBot * 0.88;
+        const body = makeCylinder(rTop, rBot, capH, 36, 0, stemBottomY, 0);
+        const rimRing = makeRing(rTop, Math.max(4.0, rTop - 1.15), 0.75, stemBottomY + capH - 0.1, 36);
+        outerShell = csgUnion([body, rimRing]);
+        innerCav = makeCylinder(
+          Math.max(3.6, rTop - wallT),
+          Math.max(3.8, rBot - wallT),
+          capH - roofT + 0.5,
+          36,
+          0,
+          stemBottomY - 0.5,
+          0
+        );
+        stemH = capH - roofT + 0.8;
+      } else {
+        // Dome profile: tapered rounded skirt + smooth curved dome crown
+        const skirtH = 5.4;
+        const topW = Math.max(11.5, capW - 2.6);
+        const topD = Math.max(11.5, capD - 2.6);
+        const skirt = makeTaperedRoundedBox(capW, capD, topW, topD, skirtH, stemBottomY, 2.4);
+        const dome = new THREE.SphereGeometry(Math.min(topW, topD) * 0.5, 24, 16);
+        dome.scale(topW / Math.min(topW, topD), 0.42, topD / Math.min(topW, topD));
+        dome.translate(0, stemBottomY + skirtH - 0.4, 0);
+        outerShell = csgUnion([skirt, dome]);
+        innerCav = makeTaperedRoundedBox(
+          capW - wallT * 2,
+          capD - wallT * 2,
+          Math.max(7.4, topW - wallT * 2),
+          Math.max(7.4, topD - wallT * 2),
+          skirtH - 0.8 + 0.5,
+          stemBottomY - 0.5,
+          1.0
+        );
+        stemH = skirtH + 0.4;
+      }
+
+      // Hollow out the underside skirt, then fuse the Ø5.6 mm stem post inside (flush with skirt bottom!)
+      const hollowShell = csgSubtract(outerShell, [innerCav]);
+      const stemCyl = makeCylinder(2.8, 2.8, stemH, 24, 0, stemBottomY, 0);
+      solidCap = csgUnion([hollowShell, stemCyl]);
+    } else {
+      // Open Floating Stem style (no side skirt walls around stem)
+      const capBaseY = stemBottomY + 4.0;
+      const capGeos = [makeCylinder(2.8, 2.8, 4.6, 24, 0, stemBottomY, 0)];
+      if (capType === 'dsa') {
+        const topW = Math.max(11.0, capW - 4.2);
+        const topD = Math.max(11.0, capD - 4.2);
+        capGeos.push(makeTaperedRoundedBox(capW, capD, topW, topD, 3.6, capBaseY, 1.8));
+      } else if (capType === 'cherry') {
+        const topW = Math.max(10.8, capW - 4.4);
+        const topD = Math.max(10.4, capD - 4.6);
+        capGeos.push(makeTaperedRoundedBox(capW, capD, topW, topD, 4.4, capBaseY, 1.5, -0.7, 0.10));
+      } else if (capType === 'typewriter') {
+        const rBot = Math.min(capW, capD) * 0.49;
+        const rTop = rBot * 0.90;
+        const discH = 3.2;
+        capGeos.push(makeCylinder(rTop, rBot, discH, 36, 0, capBaseY, 0));
+        capGeos.push(makeRing(rTop, Math.max(4.0, rTop - 1.15), 0.75, capBaseY + discH - 0.1, 36));
+      } else {
+        const dome = new THREE.SphereGeometry(Math.min(capW, capD) * 0.48, 24, 16);
+        dome.scale(1, 0.52, 1);
+        dome.translate(0, capBaseY + 2.0, 0);
+        capGeos.push(dome);
+      }
+      solidCap = csgUnion(capGeos);
     }
 
-    // Fuse stem + cap body, then carve the real Cherry MX '+' cross cavity (4.20 × 1.28 × 4.0 mm)
-    const solidCap = csgUnion(capGeos);
+    // Carve the real Cherry MX '+' cross cavity (4.20 × 1.28 × 4.2 mm)
     const crossSpan = 4.2;
     const crossArm = 1.28;
-    const crossDepth = 4.0;
+    const crossDepth = 4.2;
     const crossBarX = makeBox(crossSpan, crossDepth + 0.4, crossArm, 0, stemBottomY - 0.4, 0);
     const crossBarZ = makeBox(crossArm, crossDepth + 0.4, crossSpan, 0, stemBottomY - 0.4, 0);
     const capCuts = [crossBarX, crossBarZ];
@@ -107,7 +202,7 @@ export function buildMxKey(cfg, tokens) {
     const iconKind = cfg.variants?.capIconKind ?? 'none';
     const iconVal =
       cfg.variants?.capIconValue ??
-      (iconKind === 'text' ? 'ESC' : iconKind === 'emoji' ? '⚡' : 'bolt');
+      (iconKind === 'text' ? 'Text' : iconKind === 'emoji' ? '⚡' : 'bolt');
     const iconStyle = cfg.variants?.capIconStyle ?? 'etch';
     const iconColorSlot = Number(cfg.variants?.capIconColorSlot ?? 1);
     const capSlot = cfg.capColorSlot ?? cfg.params.capColorSlot ?? 2;
@@ -119,13 +214,36 @@ export function buildMxKey(cfg, tokens) {
       String(iconVal).trim().length > 0
     ) {
       solidCap.computeBoundingBox();
-      const topY = solidCap.boundingBox ? solidCap.boundingBox.max.y : capBaseY + 5.6;
-      const iconSize = iconKind === 'text' ? Math.min(capW * 0.72, capD * 0.72) : Math.min(capW, capD) * 0.56;
+      const rawTopY = solidCap.boundingBox ? solidCap.boundingBox.max.y : stemBottomY + 7.6;
+      // On Typewriter caps, seat the legend on the recessed inner face inside the vintage bezel rim!
+      const capTopY = capType === 'typewriter' ? rawTopY - 0.65 : rawTopY;
+      const iconSize =
+        capType === 'typewriter'
+          ? Math.min(capW, capD) * (iconKind === 'text' ? 0.50 : 0.44)
+          : iconKind === 'text'
+          ? Math.min(capW * 0.62, capD * 0.62)
+          : Math.min(capW, capD) * 0.50;
       const iconFont = cfg.variants?.capIconFont || 'Roboto Flex';
+      const etchDepth =
+        capType === 'dome' ? 1.85 : capType === 'cherry' ? 1.75 : 1.35;
       if (iconStyle === 'etch') {
-        const glyphCuts = buildGlyphExtrusionGeometries(iconKind, iconVal, iconSize, 1.5, topY - 0.85, iconFont);
+        const glyphCuts = buildGlyphExtrusionGeometries(
+          iconKind,
+          iconVal,
+          iconSize,
+          etchDepth + 1.2,
+          capTopY - etchDepth,
+          iconFont
+        );
         finalCap = csgSubtract(solidCap, [...capCuts, ...glyphCuts]);
-        const inlayGeos = buildGlyphExtrusionGeometries(iconKind, iconVal, iconSize, 0.22, topY - 0.82, iconFont);
+        const inlayGeos = buildGlyphExtrusionGeometries(
+          iconKind,
+          iconVal,
+          iconSize,
+          0.25,
+          capTopY - etchDepth + 0.03,
+          iconFont
+        );
         if (inlayGeos.length > 0) {
           extraIconPart = {
             geometry: mergeNormalized(inlayGeos),
@@ -136,7 +254,15 @@ export function buildMxKey(cfg, tokens) {
         }
       } else {
         const carvedCap = csgSubtract(solidCap, capCuts);
-        const glyphSolids = buildGlyphExtrusionGeometries(iconKind, iconVal, iconSize, 1.05, topY - 0.35, iconFont);
+        const sinkY = capType === 'dome' || capType === 'cherry' ? 0.95 : 0.4;
+        const glyphSolids = buildGlyphExtrusionGeometries(
+          iconKind,
+          iconVal,
+          iconSize,
+          sinkY + 0.85,
+          capTopY - sinkY,
+          iconFont
+        );
         if (iconColorSlot === capSlot) {
           finalCap = csgUnion([carvedCap, ...glyphSolids]);
         } else {
@@ -174,38 +300,35 @@ export function buildMxKey(cfg, tokens) {
  */
 export function buildRotaryEncoder(cfg, tokens) {
   const parts = [];
-  const skirtDepth = Math.max(0.5, cfg.skirtDepth ?? 3.0);
+  const skirtDepth = Math.max(2.5, cfg.skirtDepth ?? 3.0);
   const baseSize = Math.max(17, tokens.unitMm - 0.5);
+  const outerR = baseSize / 2;
+  const innerCollarR = Math.max(5.5, outerR - 1.15);
 
-  const collar = makeRing(baseSize / 2, 3.6, 2.0 + Math.min(0.5, skirtDepth), -Math.min(0.5, skirtDepth));
+  // Flush Y <= 0 M7 bushing grip plate (exact 2.5 mm nut grip depth inside plate, zero top protrusion!)
+  const collar = makeRing(innerCollarR, 3.6, 2.5, -2.5);
   parts.push({
     geometry: collar,
     colorSlot: cfg.colorSlot,
     role: 'core',
   });
-  // Anti-rotation index notch boss (sunk 0.2 mm into collar for watertight Manifold union)
-  const tab = makeBox(2.2, 2.0, 2.2, baseSize / 2 - 2.6, -0.2, 0);
-  parts.push({
-    geometry: tab,
-    colorSlot: cfg.colorSlot,
-    role: 'core',
-  });
 
-  // Automatic Stepped Host Cutout (two separate manifold primitives for reliable three-bvh-csg):
-  // Ø7.2 mm top M7 bushing bore + 13×13 mm underside EC11 body relief
+  // Automatic Stepped Host Cutout + Etched Circular Graphic Groove:
+  // Ø7.2 mm top M7 bushing bore + 13×13 mm underside EC11 body relief below -2.5 mm
   const cutDepth = Math.max(tokens.hostThickness ?? 6, skirtDepth) + 3.0;
-  const bushingTopY = 2.0;
-  const nutGripBottomY = bushingTopY - 2.5; // Exact 2.5 mm grip thickness for M7 threaded bushing
+  const nutGripBottomY = -2.5; // Exact 2.5 mm grip thickness for M7 threaded bushing from Y = 0
   const shaftCut = makeCylinder(3.6, 3.6, 4.5, 24, 0, nutGripBottomY - 0.1, 0);
   const bodyReliefH = Math.max(2.0, nutGripBottomY - (-cutDepth));
   const bodyReliefCut = makeBox(13.0, bodyReliefH, 13.0, 0, -cutDepth, 0);
   parts.push({ geometry: shaftCut, isHostCutout: true });
   parts.push({ geometry: bodyReliefCut, isHostCutout: true });
+  parts.push({ geometry: makeCircleGroove(outerR, 1.05, 0.6, 40), isHostCutout: true });
 
   const knobStyle = cfg.variants.knob ?? 'knurled';
   if (knobStyle !== 'none') {
     const r = (cfg.params.knobDiameter ?? 15) / 2;
     const h = cfg.params.knobHeight ?? 14;
+    const knobBaseY = 2.2;
     const iconKind = cfg.variants?.capIconKind ?? 'none';
     const knobIconVal =
       cfg.variants?.capIconValue ??
@@ -215,23 +338,23 @@ export function buildRotaryEncoder(cfg, tokens) {
       String(knobIconVal).trim().length > 0;
     const knobGeos = [];
     if (knobStyle === 'knurled') {
-      knobGeos.push(makeCylinder(r, r, h, 28, 0, 4.5, 0));
+      knobGeos.push(makeCylinder(r, r, h, 28, 0, knobBaseY, 0));
       // Knurl ridges around circumference
       const ridges = 18;
       for (let i = 0; i < ridges; i++) {
         const a = (i / ridges) * Math.PI * 2;
-        const ridge = makeBox(0.9, h - 1.5, 0.9, Math.cos(a) * r, 5.2, Math.sin(a) * r);
+        const ridge = makeBox(0.9, h - 1.5, 0.9, Math.cos(a) * r, knobBaseY + 0.7, Math.sin(a) * r);
         knobGeos.push(ridge);
       }
       // Pointer indicator bar on top (omitted when an icon is etched/extruded on top)
       if (!hasIcon) {
-        knobGeos.push(makeBox(1.4, 1.0, r * 0.7, 0, 4.3 + h, -r * 0.35));
+        knobGeos.push(makeBox(1.4, 1.0, r * 0.7, 0, knobBaseY - 0.2 + h, -r * 0.35));
       }
     } else {
       // Smooth tapered studio knob
-      knobGeos.push(makeCylinder(r * 0.84, r, h, 32, 0, 4.5, 0));
+      knobGeos.push(makeCylinder(r * 0.84, r, h, 32, 0, knobBaseY, 0));
       if (!hasIcon) {
-        knobGeos.push(makeBox(1.4, 1.0, r * 0.6, 0, 4.3 + h, -r * 0.3));
+        knobGeos.push(makeBox(1.4, 1.0, r * 0.6, 0, knobBaseY - 0.2 + h, -r * 0.3));
       }
     }
 
@@ -243,7 +366,7 @@ export function buildRotaryEncoder(cfg, tokens) {
     let shaftBoreGeo;
     if (shaftType === 'round_6mm') {
       // 6.0 mm knurled T18 / round shaft (+0.16 mm FDM press-fit clearance -> Ø6.16 mm)
-      shaftBoreGeo = makeCylinder(3.08, 3.08, boreDepth + 0.5, 32, 0, 4.5 - 0.5, 0);
+      shaftBoreGeo = makeCylinder(3.08, 3.08, boreDepth + 0.5, 32, 0, knobBaseY - 0.5, 0);
     } else {
       // Standard 6.0 mm EC11 / potentiometer D-shaft (Ø6.25 mm bore, 4.75 mm across D-flat)
       const shaftR = 3.125;
@@ -252,7 +375,7 @@ export function buildRotaryEncoder(cfg, tokens) {
       const dShape = new THREE.Shape();
       dShape.absarc(0, 0, shaftR, Math.PI - cutAng, Math.PI * 2 + cutAng, false);
       dShape.closePath();
-      shaftBoreGeo = extrudeVertical(dShape, boreDepth + 0.5, 4.5 - 0.5, false);
+      shaftBoreGeo = extrudeVertical(dShape, boreDepth + 0.5, knobBaseY - 0.5, false);
     }
 
     const knobCuts = [shaftBoreGeo];
@@ -264,12 +387,12 @@ export function buildRotaryEncoder(cfg, tokens) {
       const iconVal = knobIconVal;
       const iconStyle = cfg.variants?.capIconStyle ?? 'etch';
       const iconFont = cfg.variants?.capIconFont || 'Roboto Flex';
-      const topY = 4.5 + h;
+      const topY = knobBaseY + h;
       const iconSize = r * (iconKind === 'text' ? 1.28 : knobStyle === 'knurled' ? 1.15 : 1.0);
       if (iconStyle === 'etch') {
-        const glyphCuts = buildGlyphExtrusionGeometries(iconKind, iconVal, iconSize, 1.4, topY - 0.85, iconFont);
+        const glyphCuts = buildGlyphExtrusionGeometries(iconKind, iconVal, iconSize, 2.2, topY - 1.35, iconFont);
         finalKnob = csgSubtract(finalKnob, [...knobCuts, ...glyphCuts]);
-        const inlayGeos = buildGlyphExtrusionGeometries(iconKind, iconVal, iconSize, 0.22, topY - 0.82, iconFont);
+        const inlayGeos = buildGlyphExtrusionGeometries(iconKind, iconVal, iconSize, 0.25, topY - 1.32, iconFont);
         if (inlayGeos.length > 0) {
           extraKnobIconPart = {
             geometry: mergeNormalized(inlayGeos),
@@ -312,34 +435,99 @@ export function buildRotaryEncoder(cfg, tokens) {
 }
 
 /**
- * Tactile Button 12x12mm:
- * Fixed 12.2mm pocket collar + skirt + round/square actuator cap.
+ * Unified Push Button (6×6 & 12×12 Tactile, Ø12 & Ø16 Panel-Mount, Ø24 & Ø30 Sanwa Arcade):
+ * Flush Y <= 0 housing with datasheet-accurate bores, underside tactile pockets, and etched graphic grooves.
  */
 export function buildTactileButton(cfg, tokens) {
   const parts = [];
-  const skirtDepth = Math.max(0.5, cfg.skirtDepth ?? 3.0);
-  const outer = Math.max(16, tokens.unitMm - 0.5);
-
-  const housing = makeRectFrame(outer, outer, 12.2, 12.2, 2.8 + skirtDepth, -skirtDepth, 1.4);
-  parts.push({
-    geometry: housing,
-    colorSlot: cfg.colorSlot,
-    role: 'core',
-  });
-
+  const skirtDepth = Math.max(2.8, cfg.skirtDepth ?? 3.0);
   const cutDepth = Math.max(tokens.hostThickness ?? 6, skirtDepth) + 3.0;
+  const sizeKey = cfg.variants?.buttonSize ?? 'tac_12x12';
+  const capShape = cfg.variants?.capShape ?? 'none';
+  const capH = cfg.params.capHeight ?? 6;
+
+  const specs = {
+    tac_6x6:   { kind: 'tactile', pocket: 6.2, plungerR: 2.0, outer: Math.max(12.5, tokens.unitMm - 4.5), capR: 3.4 },
+    tac_12x12: { kind: 'tactile', pocket: 12.2, plungerR: 0, outer: Math.max(16.0, tokens.unitMm - 0.5), capR: 5.4 },
+    panel_12:  { kind: 'round', boreR: 6.15, outerR: Math.max(8.6, (tokens.unitMm - 0.5) / 2), capR: 5.5 },
+    panel_16:  { kind: 'round', boreR: 8.15, outerR: Math.max(10.6, (tokens.unitMm - 0.5) / 2 + 1.4), capR: 7.4 },
+    arcade_24: { kind: 'round', boreR: 12.15, outerR: 15.2, capR: 10.6 },
+    arcade_30: { kind: 'round', boreR: 15.15, outerR: 18.2, capR: 13.6 },
+  };
+  const s = specs[sizeKey] ?? specs.tac_12x12;
+
+  if (s.kind === 'round') {
+    const innerRingR = Math.max(s.boreR + 1.0, s.outerR - 1.15);
+    parts.push({
+      geometry: makeRing(innerRingR, s.boreR, skirtDepth, -skirtDepth, 36),
+      colorSlot: cfg.colorSlot,
+      role: 'core',
+    });
+    parts.push({
+      geometry: makeCylinder(s.boreR, s.boreR, cutDepth + 1.5, 36, 0, -cutDepth, 0),
+      isHostCutout: true,
+    });
+    parts.push({
+      geometry: makeCircleGroove(s.outerR, 1.05, 0.6, 40),
+      isHostCutout: true,
+    });
+
+    if (capShape !== 'none') {
+      const capGeo =
+        capShape === 'square'
+          ? makeBox(s.capR * 1.8, capH, s.capR * 1.8, 0, 0.6, 0)
+          : makeCylinder(s.capR * 0.94, s.capR, capH, 32, 0, 0.6, 0);
+      parts.push({
+        geometry: capGeo,
+        colorSlot: cfg.capColorSlot ?? 2,
+        role: 'cap',
+      });
+    }
+    return parts;
+  }
+
+  // Square PCB Tactile Switch (6×6 mm or 12×12 mm)
+  const outer = s.outer;
+  const innerOuter = Math.max(s.pocket + 1.6, outer - 2.2);
+  if (s.plungerR > 0) {
+    // 6×6 mm tactile: Ø4.0 mm top plunger bore + 6.2×6.2 mm underside switch pocket starting at Y = -1.6
+    const topLipH = 1.6;
+    parts.push({
+      geometry: makeRectFrame(innerOuter, innerOuter, s.pocket, s.pocket, skirtDepth, -skirtDepth, 1.0),
+      colorSlot: cfg.colorSlot,
+      role: 'core',
+    });
+    parts.push({
+      geometry: makeCylinder(s.plungerR, s.plungerR, topLipH + 2.0, 24, 0, -topLipH - 0.1, 0),
+      isHostCutout: true,
+    });
+    parts.push({
+      geometry: makeBox(s.pocket, Math.max(2.0, cutDepth - topLipH), s.pocket, 0, -cutDepth, 0),
+      isHostCutout: true,
+    });
+  } else {
+    // 12×12 mm tactile: full 12.2×12.2 mm flush pocket opening
+    parts.push({
+      geometry: makeRectFrame(innerOuter, innerOuter, s.pocket, s.pocket, skirtDepth, -skirtDepth, 1.0),
+      colorSlot: cfg.colorSlot,
+      role: 'core',
+    });
+    parts.push({
+      geometry: makeBox(s.pocket, cutDepth + 1.5, s.pocket, 0, -cutDepth, 0),
+      isHostCutout: true,
+    });
+  }
+
   parts.push({
-    geometry: makeBox(12.2, cutDepth + 1.5, 12.2, 0, -cutDepth, 0),
+    geometry: makeRectGroove(outer, outer, 1.05, 0.6, 1.4),
     isHostCutout: true,
   });
 
-  const capShape = cfg.variants.capShape ?? 'round';
   if (capShape !== 'none') {
-    const capH = cfg.params.capHeight ?? 6;
     const capGeo =
       capShape === 'round'
-        ? makeCylinder(5.2, 5.6, capH, 28, 0, 2.8, 0)
-        : makeBox(10.6, capH, 10.6, 0, 2.8, 0);
+        ? makeCylinder(s.capR * 0.94, s.capR, capH, 28, 0, 0.6, 0)
+        : makeBox(s.capR * 1.9, capH, s.capR * 1.9, 0, 0.6, 0);
     parts.push({
       geometry: capGeo,
       colorSlot: cfg.capColorSlot ?? 2,
@@ -352,16 +540,18 @@ export function buildTactileButton(cfg, tokens) {
 
 /**
  * Slide Potentiometer (Fader):
- * Fixed 2.8mm travel slot + mounting frame + optional concave studio fader cap.
+ * Flush Y <= 0 mounting frame + 3.0 mm travel slot + etched graphic groove + optional concave fader cap.
  */
 export function buildPotentiometer(cfg, tokens) {
   const parts = [];
   const travel = cfg.params.travelMm ?? 45;
-  const skirtDepth = Math.max(0.5, cfg.skirtDepth ?? 3.0);
+  const skirtDepth = Math.max(2.4, cfg.skirtDepth ?? 3.0);
   const outerW = Math.max(16, tokens.unitMm - 0.5);
   const outerD = travel + 14;
+  const innerW = Math.max(7.5, outerW - 2.2);
+  const innerD = Math.max(travel + 3.5, outerD - 2.2);
 
-  const plate = makeRectFrame(outerW, outerD, 3.0, travel, 2.4 + skirtDepth, -skirtDepth, 1.5);
+  const plate = makeRectFrame(innerW, innerD, 3.0, travel, skirtDepth, -skirtDepth, 1.2);
   parts.push({
     geometry: plate,
     colorSlot: cfg.colorSlot,
@@ -373,16 +563,184 @@ export function buildPotentiometer(cfg, tokens) {
     geometry: makeBox(3.0, cutDepth + 1.5, travel, 0, -cutDepth, 0),
     isHostCutout: true,
   });
+  parts.push({
+    geometry: makeRectGroove(outerW, outerD, 1.05, 0.6, 1.5),
+    isHostCutout: true,
+  });
 
   if ((cfg.variants.faderCap ?? 'concave') !== 'none') {
-    const stem = makeBox(2.2, 5.9, 4.0, 0, 2.4, 0);
-    const capBase = makeBox(12.5, 4.7, 16, 0, 7.5, 0);
-    const lip1 = makeBox(12.5, 2.2, 3.0, 0, 11.8, -6.5);
-    const lip2 = makeBox(12.5, 2.2, 3.0, 0, 11.8, 6.5);
+    const stem = makeBox(2.2, 5.9, 4.0, 0, 0.6, 0);
+    const capBase = makeBox(12.5, 4.7, 16, 0, 5.7, 0);
+    const lip1 = makeBox(12.5, 2.2, 3.0, 0, 10.0, -6.5);
+    const lip2 = makeBox(12.5, 2.2, 3.0, 0, 10.0, 6.5);
     parts.push({
       geometry: csgUnion([stem, capBase, lip1, lip2]),
       colorSlot: cfg.capColorSlot ?? 3,
       role: 'cap',
+    });
+  }
+
+  return parts;
+}
+
+/**
+ * Gamepad D-Pad (4× 6×6 mm Tactile Push Buttons — Top-Down 3-Step Assembly!):
+ *  1. Host Well (core): Open circular top recess with 4× 6.2×6.2 mm tactile switch cradles
+ *     molded into the floor (facing up) + center rocker pivot post + bottom pin exit slots.
+ *  2. D-Pad Rocker Cross (cap / cross): Drops onto the 4 tactile switches from the top.
+ *  3. Flush D-Pad Header Bezel (cap / header): Circular faceplate ring with '+' cross cutout
+ *     that drops flush into the top recess (Y = -2..0) to lock the D-Pad captive!
+ */
+export function buildGamepadDpad(cfg, tokens = {}) {
+  const parts = [];
+  const span = Math.max(18, Math.min(36, cfg.params.dpadSize ?? 26));
+  const armW = Math.max(6, Math.min(span * 0.45, cfg.params.armWidth ?? 8.4));
+  const capH = Math.max(2.5, cfg.params.capHeight ?? 4.2);
+  const style = cfg.variants?.dpadStyle ?? 'cross';
+  const headerFit = cfg.variants?.headerFit ?? 'press_fit';
+  const play = 0.45; // Smooth rocker clearance around cross opening
+
+  const flangeR = span / 2 + 0.8;
+  const wellR = flangeR + 0.45;
+  const headerR = wellR + (headerFit === 'screws' ? 2.6 : 1.5); // Sleek compact flush D-Pad Header Bezel
+  const radialClear = headerFit === 'press_fit' ? 0.12 : headerFit === 'screws' ? 0.25 : 0.30;
+  const recessR = headerR + radialClear;
+  const outerR = recessR + 1.6;
+
+  const headerThick = 2.0;      // Y = -2.0 .. 0.0 (flush with top faceplate!)
+  const wellFloorY = -3.8;      // Gives 1.8 mm vertical clearance for 1.2 mm D-pad flange to rock
+  const cradleDepth = 4.6;      // Holds 6×6×5 mm tactile switch bodies cleanly
+  const cradleBotY = wellFloorY - cradleDepth;
+  const swOffset = Math.max(5.8, span / 2 - 4.2);
+  const switchCenters = [
+    [swOffset, 0],
+    [-swOffset, 0],
+    [0, swOffset],
+    [0, -swOffset],
+  ];
+  const diagAngles = [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4];
+
+  // 1. Host Top-Down Recessed Well + 4× Molded Tactile Switch Cradles (role: 'core')
+  const wellOuterBody = makeCylinder(recessR + 1.4, recessR + 1.4, Math.abs(cradleBotY), 44, 0, cradleBotY, 0);
+  const wellCuts = [
+    // Upper step for flush D-Pad Header Bezel (Y = -headerThick .. +1.0)
+    makeCylinder(recessR, recessR, headerThick + 1.5, 44, 0, -headerThick, 0),
+    // Lower rocking chamber for D-Pad flange (Y = wellFloorY .. -headerThick + 0.2)
+    makeCylinder(wellR, wellR, headerThick - wellFloorY + 0.5, 40, 0, wellFloorY, 0),
+  ];
+
+  // Optional M2 pilot holes in the Host well rim (Press-Fit & Glue use a clean smooth circular wall!)
+  if (headerFit === 'screws') {
+    const screwR = (wellR + headerR) / 2;
+    for (const a of diagAngles) {
+      wellCuts.push(
+        makeCylinder(0.85, 0.85, 5.5, 16, Math.cos(a) * screwR, -headerThick - 5.0, Math.sin(a) * screwR)
+      );
+    }
+  }
+
+  // Carve the 4× 6.2×6.2 mm tactile switch sockets straight down into the well floor + bottom pin exit slots
+  for (const [sx, sz] of switchCenters) {
+    // Top-entry 6.2×6.2 mm tactile switch pocket (Y = cradleBotY + 1.2 .. wellFloorY + 0.5)
+    wellCuts.push(makeBox(6.2, cradleDepth - 0.6, 6.2, sx, cradleBotY + 1.2, sz));
+    // Bottom pin/wire exit slot through the floor of each switch pocket
+    wellCuts.push(makeBox(5.6, 2.4, 3.6, sx, cradleBotY - 0.5, sz));
+    wellCuts.push(makeBox(3.6, 2.4, 5.6, sx, cradleBotY - 0.5, sz));
+  }
+
+  let cradleSolid = csgSubtract(wellOuterBody, wellCuts);
+  // Central rocker pivot post rising 0.6 mm from well floor so opposite directions can't press together
+  const centerPivotPost = makeCylinder(1.6, 2.0, 0.8, 20, 0, wellFloorY - 0.2, 0);
+  cradleSolid = csgUnion([cradleSolid, centerPivotPost]);
+
+  parts.push({
+    geometry: cradleSolid,
+    colorSlot: cfg.colorSlot,
+    role: 'core',
+  });
+
+  // 2. Host Cutout: clear the top recess & well cleanly through the Host plate + M2 pilot holes + etched outer dish groove
+  const cutDepth = Math.max(tokens.hostThickness ?? 6, Math.abs(wellFloorY)) + 3.0;
+  parts.push({
+    geometry: makeCylinder(recessR, recessR, headerThick + 1.5, 44, 0, -headerThick, 0),
+    isHostCutout: true,
+    role: 'cutout',
+  });
+  parts.push({
+    geometry: makeCylinder(wellR, wellR, cutDepth, 40, 0, -cutDepth, 0),
+    isHostCutout: true,
+    role: 'cutout',
+  });
+  if (headerFit === 'screws') {
+    const screwR = (wellR + headerR) / 2;
+    const pilotHoles = diagAngles.map((a) =>
+      makeCylinder(0.85, 0.85, 6.0, 16, Math.cos(a) * screwR, -headerThick - 5.2, Math.sin(a) * screwR)
+    );
+    parts.push({
+      geometry: mergeNormalized(pilotHoles),
+      isHostCutout: true,
+      role: 'cutout',
+    });
+  }
+  parts.push({
+    geometry: makeCircleGroove(outerR, 1.05, 0.6, 48),
+    isHostCutout: true,
+    role: 'cutout',
+  });
+
+  // 3. Separate Printable Part A: Clean Circular Flush D-Pad Header Bezel (zero external appendices!)
+  const headerBody = makeCylinder(headerR, headerR, headerThick, 44, 0, -headerThick, 0);
+  const headerCuts = [
+    makeBox(span + play * 2, headerThick + 1.2, armW + play * 2, 0, -headerThick - 0.6, 0),
+    makeBox(armW + play * 2, headerThick + 1.2, span + play * 2, 0, -headerThick - 0.6, 0),
+  ];
+  if (headerFit === 'screws') {
+    const screwR = (wellR + headerR) / 2;
+    for (const a of diagAngles) {
+      headerCuts.push(
+        makeCylinder(1.15, 1.15, headerThick + 1.2, 16, Math.cos(a) * screwR, -headerThick - 0.6, Math.sin(a) * screwR)
+      );
+    }
+  }
+  const headerBezel = csgSubtract(headerBody, headerCuts);
+  parts.push({
+    geometry: headerBezel,
+    colorSlot: cfg.colorSlot,
+    role: 'cap',
+    capGroup: 'header',
+  });
+
+  // 4. Separate Printable Part B: Captive D-Pad Rocker Cross (drops onto the 4 tactile switches!)
+  if (style !== 'none') {
+    const capGeos = [];
+    const flangeBaseY = wellFloorY + 0.4; // -3.4 mm
+    const flangeH = 1.2;
+    capGeos.push(makeCylinder(flangeR, flangeR, flangeH, 36, 0, flangeBaseY, 0));
+
+    if (style === 'disc') {
+      capGeos.push(makeCylinder(span / 2 - 0.6, span / 2 - 0.2, capH * 0.62, 36, 0, 0, 0));
+    }
+
+    const armTotalH = capH - flangeBaseY;
+    capGeos.push(makeBox(span - 0.3, armTotalH, armW - 0.3, 0, flangeBaseY, 0));
+    capGeos.push(makeBox(armW - 0.3, armTotalH, span - 0.3, 0, flangeBaseY, 0));
+
+    // Underside rocker pivot dimple/nub matching the center pivot post
+    const pivot = new THREE.SphereGeometry(1.3, 16, 12);
+    pivot.translate(0, flangeBaseY, 0);
+    capGeos.push(pivot);
+
+    let dpadCap = csgUnion(capGeos);
+    const dimple = new THREE.SphereGeometry(armW * 0.38, 18, 12);
+    dimple.scale(1, 0.38, 1);
+    dimple.translate(0, capH + 0.55, 0);
+    dpadCap = csgSubtract(dpadCap, [dimple]);
+
+    parts.push({
+      geometry: dpadCap,
+      colorSlot: cfg.capColorSlot ?? 3,
+      role: 'cap',
+      capGroup: 'cross',
     });
   }
 

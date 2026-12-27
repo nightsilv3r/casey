@@ -176,6 +176,111 @@ export function makePillFrame(innerW, innerH, borderW, height, yMin = 0) {
 }
 
 /**
+ * Etched rectangular graphic groove (isHostCutout) — cuts a crisp recessed panel line
+ * into a flat Y = 0 faceplate so enclosures print face-down with zero supports.
+ */
+export function makeRectGroove(outerW, outerD, lineW = 1.05, depth = 0.6, radius = 1.4) {
+  const innerW = Math.max(1.0, outerW - lineW * 2);
+  const innerD = Math.max(1.0, outerD - lineW * 2);
+  return makeRectFrame(outerW, outerD, innerW, innerD, depth + 0.5, -depth, radius);
+}
+
+/**
+ * Etched circular graphic groove (isHostCutout) — crisp recessed ring on a flat Y = 0 plate.
+ */
+export function makeCircleGroove(outerR, lineW = 1.05, depth = 0.6, segs = 40) {
+  const innerR = Math.max(0.5, outerR - lineW);
+  return makeRing(outerR, innerR, depth + 0.5, -depth, segs);
+}
+
+/**
+ * Etched pill/stadium graphic groove (isHostCutout) around USB-C / grommet openings.
+ */
+export function makePillGroove(innerW, innerH, borderW, lineW = 1.0, depth = 0.6) {
+  const outerW = innerW + borderW * 2;
+  const outerH = innerH + borderW * 2;
+  const grooveInnerW = Math.max(innerW + 0.2, outerW - lineW * 2);
+  const grooveInnerH = Math.max(innerH + 0.2, outerH - lineW * 2);
+  const outerShape = pillShape(outerW, outerH, false);
+  outerShape.holes.push(pillShape(grooveInnerW, grooveInnerH, true));
+  return extrudeVertical(outerShape, depth + 0.5, -depth, false);
+}
+
+/**
+ * Watertight 2-manifold tapered rounded-rectangle frustum (ideal for smooth DSA / Cherry keycap shells).
+ * Bottom rests at yMin (botW × botD); top rests at yMin + height (topW × topD), optional Z shift & X tilt.
+ */
+export function makeTaperedRoundedBox(
+  botW,
+  botD,
+  topW,
+  topD,
+  height,
+  yMin = 0,
+  radius = 1.6,
+  topOffsetZ = 0,
+  topTiltRad = 0,
+  cornerSegs = 5
+) {
+  const sampleRing = (w, d, r) => {
+    const hw = Math.max(0.2, w / 2);
+    const hd = Math.max(0.2, d / 2);
+    const cr = Math.min(Math.max(0.05, r), hw * 0.9, hd * 0.9);
+    const pts = [];
+    // 4 corners in CCW order when viewed from +Y:
+    // Front-Right (+x, +z) -> Back-Right (+x, -z) -> Back-Left (-x, -z) -> Front-Left (-x, +z)
+    const corners = [
+      { cx: hw - cr, cz: hd - cr, a0: -Math.PI / 2, a1: 0 },
+      { cx: hw - cr, cz: -(hd - cr), a0: 0, a1: Math.PI / 2 },
+      { cx: -(hw - cr), cz: -(hd - cr), a0: Math.PI / 2, a1: Math.PI },
+      { cx: -(hw - cr), cz: hd - cr, a0: Math.PI, a1: (3 * Math.PI) / 2 },
+    ];
+    for (const c of corners) {
+      for (let s = 0; s <= cornerSegs; s++) {
+        const a = c.a0 + (s / cornerSegs) * (c.a1 - c.a0);
+        pts.push([c.cx + Math.cos(a) * cr, c.cz - Math.sin(a) * cr]);
+      }
+    }
+    return pts;
+  };
+
+  const botRing = sampleRing(botW, botD, radius);
+  const topRing = sampleRing(topW, topD, Math.max(0.2, radius * 0.78));
+  const n = botRing.length;
+  const yTop = yMin + height;
+
+  const botPts = botRing.map(([x, z]) => [x, yMin, z]);
+  const topPts = topRing.map(([x, z]) => [
+    x,
+    yTop - z * Math.sin(topTiltRad),
+    z * Math.cos(topTiltRad) + topOffsetZ,
+  ]);
+  const bc = [0, yMin, 0];
+  const tc = [0, yTop, topOffsetZ];
+
+  const pos = [];
+  const pushTri = (a, b, c) => {
+    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  };
+
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    // Outward side quad
+    pushTri(botPts[i], botPts[j], topPts[j]);
+    pushTri(botPts[i], topPts[j], topPts[i]);
+    // Top cap (+Y outward)
+    pushTri(tc, topPts[i], topPts[j]);
+    // Bottom cap (-Y outward)
+    pushTri(bc, botPts[j], botPts[i]);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
  * Shared geometry helper bundle exposed to the Live Editable Code View.
  */
 export const GEOMETRY_HELPERS = {
@@ -189,6 +294,10 @@ export const GEOMETRY_HELPERS = {
   makeRing,
   pillShape,
   makePillFrame,
+  makeRectGroove,
+  makeCircleGroove,
+  makePillGroove,
+  makeTaperedRoundedBox,
 };
 
 /**

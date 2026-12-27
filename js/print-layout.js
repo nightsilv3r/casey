@@ -30,6 +30,21 @@ export function buildPrintPlateItems(sceneManager, options = {}) {
     return g;
   };
 
+  // Helper for detached caps/knobs/diffusers: strip the curved-dome / side-wall surface tilt
+  // so every cap lays strictly upright (+Y) and flat at Z = 0 on the Print Bed!
+  const cloneUprightCapGeo = (mesh, instRoot) => {
+    mesh.updateWorldMatrix(true, false);
+    const g = normalizeGeometry(mesh.geometry);
+    if (instRoot) {
+      instRoot.updateWorldMatrix(true, false);
+      const localToInst = new THREE.Matrix4().copy(instRoot.matrixWorld).invert().multiply(mesh.matrixWorld);
+      g.applyMatrix4(localToInst);
+    } else {
+      g.applyMatrix4(mesh.matrixWorld);
+    }
+    return g;
+  };
+
   // Map instanceId -> { target, componentId }
   const instMap = new Map();
   for (const inst of sceneManager.getStateInstances()) {
@@ -67,15 +82,19 @@ export function buildPrintPlateItems(sceneManager, options = {}) {
     const meta = instMap.get(instId) || { target: 'host', componentId: 'part' };
     const target = meta.target;
     const slugBase = String(meta.componentId || 'part').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-    const worldGeo = cloneWorldGeo(obj);
 
     if (role === 'cap') {
-      // Group all cap sub-parts (e.g. keycap + raised multi-color icon) by instanceId so they stay fused!
-      const key = instId || `cap_${capIndex}`;
+      const instRoot = sceneManager.instanceMeshes?.get(instId) || null;
+      const capGeo = cloneUprightCapGeo(obj, instRoot);
+      // Group cap sub-parts (e.g. keycap + raised icon) by instanceId + capGroup so multi-piece assemblies
+      // (like D-Pad Cross + D-Pad Header Bezel) stay separated on the Print Bed!
+      const cg = obj.userData.capGroup || 'main';
+      const key = instId ? `${instId}_${cg}` : `cap_${capIndex}`;
       if (!capByInstance.has(key)) {
+        const suffix = obj.userData.capGroup ? `-${obj.userData.capGroup}` : '';
         const entry = {
-          name: `Cap ${capIndex} (${meta.componentId})`,
-          slug: `cap-${capIndex}-${slugBase}`,
+          name: `Cap ${capIndex} (${meta.componentId}${suffix})`,
+          slug: `cap-${capIndex}-${slugBase}${suffix}`,
           parts: [],
           flip: false,
         };
@@ -83,11 +102,11 @@ export function buildPrintPlateItems(sceneManager, options = {}) {
         detachedCaps.push(entry);
         capIndex++;
       }
-      capByInstance.get(key).parts.push({ geometry: worldGeo, colorSlot: slot });
+      capByInstance.get(key).parts.push({ geometry: capGeo, colorSlot: slot });
     } else if (target === 'bottom') {
-      bottomParts.push({ geometry: worldGeo, colorSlot: slot });
+      bottomParts.push({ geometry: cloneWorldGeo(obj), colorSlot: slot });
     } else {
-      deckelParts.push({ geometry: worldGeo, colorSlot: slot });
+      deckelParts.push({ geometry: cloneWorldGeo(obj), colorSlot: slot });
     }
   });
 

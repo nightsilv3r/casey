@@ -2,15 +2,16 @@ import {
   extrudeVertical,
   makeBox,
   makePillFrame,
+  makePillGroove,
   makeRectFrame,
-  mergeNormalized,
+  makeRectGroove,
   pillShape,
 } from '../../js/geometry-utils.js';
 
 /**
  * Unified USB Port (USB-C, Micro-USB, USB-A, USB-B).
- * Dual additive/subtractive: punches exact port opening through host wall/plate
- * with configurable outer bezel border (0 = flush cutout) and internal MCU cable boot clearance.
+ * Dual additive/subtractive: flush by default (Y <= 0) with etched graphic border groove
+ * for support-free printing, plus optional raised bezel and internal MCU cable boot clearance.
  */
 export function buildUsbPort(cfg) {
   const std = cfg.variants?.standard ?? 'usb_c';
@@ -30,19 +31,28 @@ export function buildUsbPort(cfg) {
       };
   const s = specs[std] ?? specs.usb_c;
   const border = Math.max(0, cfg.params.borderWidth ?? 1.8);
-  const bezelH = Math.max(0.4, cfg.params.bezelHeight ?? 2.0);
+  const bezelH = Math.max(0, cfg.params.bezelHeight ?? 0);
+  const isFlush = bezelH <= 0.01;
   const depth = cfg.params.cutDepth ?? 12;
-  const skirtDepth = Math.max(0.5, cfg.skirtDepth ?? 2.5);
+  const skirtDepth = Math.max(1.5, cfg.skirtDepth ?? 2.5);
 
   const parts = [];
 
   if (s.pill) {
     if (border > 0.05) {
+      const innerBorder = isFlush ? Math.max(0.35, border - 1.05) : border;
       parts.push({
-        geometry: makePillFrame(s.w, s.h, border, bezelH + skirtDepth, -skirtDepth),
+        geometry: makePillFrame(s.w, s.h, innerBorder, bezelH + skirtDepth, -skirtDepth),
         colorSlot: cfg.colorSlot,
         role: 'core',
       });
+      if (isFlush) {
+        parts.push({
+          geometry: makePillGroove(s.w, s.h, border, 0.95, 0.6),
+          isHostCutout: true,
+          role: 'cutout',
+        });
+      }
     }
     const cutShape = pillShape(s.w, s.h);
     parts.push({
@@ -54,10 +64,12 @@ export function buildUsbPort(cfg) {
     if (border > 0.05) {
       const outerW = s.w + border * 2;
       const outerD = s.h + border * 2;
+      const frameW = isFlush ? Math.max(s.w + 0.7, outerW - 2.0) : outerW;
+      const frameD = isFlush ? Math.max(s.h + 0.7, outerD - 2.0) : outerD;
       parts.push({
         geometry: makeRectFrame(
-          outerW,
-          outerD,
+          frameW,
+          frameD,
           s.w,
           s.h,
           bezelH + skirtDepth,
@@ -67,6 +79,13 @@ export function buildUsbPort(cfg) {
         colorSlot: cfg.colorSlot,
         role: 'core',
       });
+      if (isFlush) {
+        parts.push({
+          geometry: makeRectGroove(outerW, outerD, 0.95, 0.6, Math.min(1.0, border * 0.6)),
+          isHostCutout: true,
+          role: 'cutout',
+        });
+      }
     }
     parts.push({
       geometry: makeBox(s.w, depth, s.h, 0, -depth + 2.0, 0),
@@ -79,24 +98,33 @@ export function buildUsbPort(cfg) {
 }
 
 /**
- * Cable Pass-Through Grommet (Dual: Subtractive rounded slot + Configurable strain-relief border collar).
+ * Cable Pass-Through Grommet (Flush by default with etched pill groove, or raised collar).
  */
 export function buildCableGrommet(cfg) {
   const w = cfg.params.slotWidth ?? 6.0;
   const len = Math.max(cfg.params.slotLength ?? 12.0, w + 0.5);
   const border = Math.max(0, cfg.params.borderWidth ?? 2.2);
-  const bezelH = Math.max(0.4, cfg.params.bezelHeight ?? 3.0);
+  const bezelH = Math.max(0, cfg.params.bezelHeight ?? 0);
+  const isFlush = bezelH <= 0.01;
   const depth = cfg.params.cutDepth ?? 12;
-  const skirtDepth = Math.max(0.5, cfg.skirtDepth ?? 2.5);
+  const skirtDepth = Math.max(1.5, cfg.skirtDepth ?? 2.5);
 
   const parts = [];
 
   if (border > 0.05) {
+    const innerBorder = isFlush ? Math.max(0.35, border - 1.05) : border;
     parts.push({
-      geometry: makePillFrame(len, w, border, bezelH + skirtDepth, -skirtDepth),
+      geometry: makePillFrame(len, w, innerBorder, bezelH + skirtDepth, -skirtDepth),
       colorSlot: cfg.colorSlot,
       role: 'core',
     });
+    if (isFlush) {
+      parts.push({
+        geometry: makePillGroove(len, w, border, 0.95, 0.6),
+        isHostCutout: true,
+        role: 'cutout',
+      });
+    }
   }
 
   const cutShape = pillShape(len, w);
