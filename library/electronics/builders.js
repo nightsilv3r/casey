@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { csgSubtract, csgUnion } from '../../js/csg-engine.js';
 import {
   extrudeVertical,
   makeBox,
@@ -112,26 +113,56 @@ export function buildPerfboard(cfg, tokens = {}) {
 }
 
 export const MCU_PROFILES = {
-  // Datasheet PCB envelopes (+0.4 mm FDM clearance) + exact USB connector & cable-boot specs
+  // Datasheet PCB envelopes (+0.4 mm FDM clearance) + exact USB connector, cable-boot & M-screw mounting hole specs
   pro_micro: { w: 18.4, l: 33.8, pcbT: 1.6, usbW: 9.2, usbH: 3.4, bootW: 13.0, bootH: 7.5, usbOffsetX: 0 },
   xiao: { w: 18.2, l: 21.4, pcbT: 1.2, usbW: 9.2, usbH: 3.4, bootW: 13.0, bootH: 7.5, usbOffsetX: 0 },
   esp32_c3_mini: { w: 18.4, l: 22.9, pcbT: 1.6, usbW: 9.2, usbH: 3.4, bootW: 13.0, bootH: 7.5, usbOffsetX: 0 },
-  pico: { w: 21.4, l: 51.4, pcbT: 1.0, usbW: 8.2, usbH: 3.0, bootW: 12.0, bootH: 7.0, usbOffsetX: 0 },
-  nano: { w: 18.4, l: 45.4, pcbT: 1.6, usbW: 9.2, usbH: 3.4, bootW: 13.0, bootH: 7.5, usbOffsetX: 0 },
-  esp32: { w: 28.9, l: 51.8, pcbT: 1.6, usbW: 9.2, usbH: 3.4, bootW: 13.0, bootH: 7.5, usbOffsetX: 0 },
-  esp32_s3: { w: 25.8, l: 63.1, pcbT: 1.6, usbW: 18.0, usbH: 3.4, bootW: 22.0, bootH: 7.5, usbOffsetX: 0 },
-  uno_r3: { w: 53.8, l: 69.0, pcbT: 1.6, usbW: 12.0, usbH: 10.8, bootW: 14.5, bootH: 12.5, usbOffsetX: 10.9 },
+  pico: {
+    w: 21.4, l: 51.4, pcbT: 1.0, usbW: 8.2, usbH: 3.0, bootW: 12.0, bootH: 7.0, usbOffsetX: 0,
+    // Official Pico 4× M2 holes: 11.4 × 47.0 mm pitch (Ø1.7 mm self-tapping pilot)
+    mountHoles: { bossR: 2.3, pilotR: 0.85, coords: [[-5.7, -23.5], [5.7, -23.5], [-5.7, 23.5], [5.7, 23.5]] },
+  },
+  nano: {
+    w: 18.4, l: 45.4, pcbT: 1.6, usbW: 9.2, usbH: 3.4, bootW: 13.0, bootH: 7.5, usbOffsetX: 0,
+    // Arduino Nano 4× M1.6/M2 holes: 15.24 × 40.64 mm pitch (Ø1.5 mm self-tapping pilot)
+    mountHoles: { bossR: 1.85, pilotR: 0.75, coords: [[-7.62, -20.32], [7.62, -20.32], [-7.62, 20.32], [7.62, 20.32]] },
+  },
+  esp32: {
+    w: 28.9, l: 51.8, pcbT: 1.6, usbW: 9.2, usbH: 3.4, bootW: 13.0, bootH: 7.5, usbOffsetX: 0,
+    // ESP32 DevKit V1 4× M2.5/M3 holes: 23.0 × 46.4 mm pitch (Ø2.2 mm self-tapping pilot)
+    mountHoles: { bossR: 2.6, pilotR: 1.1, coords: [[-11.5, -23.2], [11.5, -23.2], [-11.5, 23.2], [11.5, 23.2]] },
+  },
+  esp32_s3: {
+    w: 25.8, l: 63.1, pcbT: 1.6, usbW: 18.0, usbH: 3.4, bootW: 22.0, bootH: 7.5, usbOffsetX: 0,
+    // ESP32-S3-DevKitC-1 4× M2.5 holes: 20.4 × 57.4 mm pitch (Ø2.2 mm self-tapping pilot)
+    mountHoles: { bossR: 2.5, pilotR: 1.1, coords: [[-10.2, -28.7], [10.2, -28.7], [-10.2, 28.7], [10.2, 28.7]] },
+  },
+  uno_r3: {
+    w: 53.8, l: 69.0, pcbT: 1.6, usbW: 12.0, usbH: 10.8, bootW: 14.5, bootH: 12.5, usbOffsetX: 10.9,
+    // Official asymmetric Arduino Uno R3 4× M3 holes (Ø2.6 mm self-tapping pilot)
+    mountHoles: {
+      bossR: 3.0,
+      pilotR: 1.3,
+      coords: [
+        [-24.15, 20.3],
+        [24.05, 19.0],
+        [-19.05, -31.8],
+        [8.85, -31.8],
+      ],
+    },
+  },
 };
 
 /**
  * MCU Cradle (Pro Micro, XIAO, ESP32-C3/S3/DevKit, Pico, Nano, ELEGOO/Arduino Uno R3):
- * Snap-fit side rails + end stops + corner standoffs + datasheet-accurate USB port indicator & wall cutout.
+ * Snap-fit side rails + end stops + corner standoffs / M-screw bosses + datasheet-accurate USB wall cutout.
  * Open USB end faces +Z.
  */
 export function buildMcuMount(cfg) {
   const board = MCU_PROFILES[cfg.variants.board ?? 'pro_micro'] ?? MCU_PROFILES.pico;
   const standoffH = cfg.params.standoffHeight ?? 4.0;
   const skirtDepth = Math.max(0.5, cfg.skirtDepth ?? 2.0);
+  const useScrewBosses = Boolean(board.mountHoles) && (cfg.variants?.mountingHoles ?? true);
   const wall = 2.0;
 
   const geos = [];
@@ -143,16 +174,30 @@ export function buildMcuMount(cfg) {
   geos.push(makeBox(wall, wallH, board.l + wall * 2, board.w / 2 + wall / 2, 1.6, 0));
   // Back stop (front +Z open for USB cable)
   geos.push(makeBox(board.w, wallH, wall, 0, 1.6, -(board.l / 2 + wall / 2)));
-  // 4 internal corner ledges for PCB seating
-  for (const sx of [-(board.w / 2 - 2), board.w / 2 - 2]) {
-    for (const sz of [-(board.l / 2 - 2.5), board.l / 2 - 2.5]) {
-      geos.push(makeBox(3.5, standoffH, 4.0, sx, 1.6, sz));
+
+  let trayGeo;
+  if (useScrewBosses) {
+    // Datasheet-positioned cylindrical M-screw standoffs with self-tapping pilot holes!
+    const { bossR, pilotR, coords } = board.mountHoles;
+    const holes = [];
+    for (const [hx, hz] of coords) {
+      geos.push(makeCylinder(bossR, bossR, standoffH + 0.3, 20, hx, 1.3, hz));
+      holes.push(makeCylinder(pilotR, pilotR, standoffH + 1.8, 16, hx, 0.5, hz));
     }
+    trayGeo = csgSubtract(csgUnion(geos), holes);
+  } else {
+    // 4 internal corner ledges for PCB seating (Pro Micro, XIAO, ESP32-C3 Mini, or Screw Holes OFF)
+    for (const sx of [-(board.w / 2 - 2), board.w / 2 - 2]) {
+      for (const sz of [-(board.l / 2 - 2.5), board.l / 2 - 2.5]) {
+        geos.push(makeBox(3.5, standoffH, 4.0, sx, 1.6, sz));
+      }
+    }
+    trayGeo = mergeNormalized(geos);
   }
 
   const parts = [
     {
-      geometry: mergeNormalized(geos),
+      geometry: trayGeo,
       colorSlot: cfg.colorSlot,
       role: 'core',
     },

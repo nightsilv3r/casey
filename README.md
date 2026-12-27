@@ -1,4 +1,4 @@
-# Casey (v1.1)
+# Casey (v1.2)
 
 > [!CAUTION]
 > Not all hardware elements and tolerances have been physically 3D-printed and fit-tested. Please double-check dimensions and run a quick test print for tight-fitting parts (switches, displays, MCU trays, magnets, and knobs).
@@ -12,6 +12,15 @@ Instead of re-measuring calipers and rebuilding CAD cutouts from scratch every t
 No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **GitHub Pages**.
 
 ---
+
+## What's New in v1.2
+
+- **New `Switch` Component & Upgraded `Tenting Wedge`:** Added flush panel mounts for **Toggle 6 mm (`MTS-102`)**, **Slide PCB (`SS12D00`)**, **2-Hole Metal-Plate Slide Switches (`SS-12F15` 15 mm & `23 mm` 19 mm with M2 screw holes)**, and **KCD1 Snap-In Rockers**; upgraded **`Tenting Wedge`** with 4 ergonomic profiles (`Linear Ramp`, `Curved Wrist Rest`, `Sculpted Cradle`, `Lipped Stand`), underside silicone-feet/magnet pockets, and hollow-base weight reduction.
+- **Physical Print-Tested Fit Upgrades:**
+  - **MCU Tray M-Screw Bosses:** Datasheet-accurate self-tapping screw standoffs for **Raspberry Pi Pico (M2)**, **Arduino Nano (M1.6/M2)**, **ESP32 / ESP32-S3 (M2.5)**, and **Arduino Uno R3 (asymmetric M3)** with a toggleable `Screw Holes` switch.
+  - **External USB Port Cover & Magnetic Snap:** Placing a **`USB Port`** on the outside wall magnetically snaps to an internal MCU Tray's exact USB axis, cleanly covers/replaces the raw rectangular wall hole with a zero-z-fighting pocket bezel, and restores the auto-cutout if removed.
+  - **Zero-Sanding Push Buttons & Locking D-Pad Cover:** Calibrated all 6 **Push Button** sizes (`6.55 mm` / `12.55 mm` tactile, `Ø12.6` / `Ø16.6` / `Ø24.5` / `Ø30.5 mm` round) + **Gamepad D-Pad** cradles for FDM shrinkage, and added **8 micro crush-ribs + lead-in taper** to the flush Press-Fit D-Pad cover so it locks firmly without falling out.
+- **Design System Guidelines & Workbench UX:** Added [GUIDELINES.md](./GUIDELINES.md), standardized all 22 component Detail Sheets with auto M3 Segmented Buttons & contextual `showWhen` controls, added **3D preview thumbnails** to the **Load** modal, **Clear All** on the **`Not Used`** folder, Sphere Dome magnet boss fusion ribs & bulletproof Print Bed flattening, Studio/Wireframe grid visibility, and gizmo/occlusion-aware 3D selection.
 
 ## What's New in v1.1
 
@@ -44,19 +53,20 @@ No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **
 - **Inputs:**
   - **Mechanical Key MX** — `14.0 × 14.0 mm` snap-in lip (`1.5 mm` thick) + `15.6 × 15.6 mm` underside clip relief, `1U–3U` widths, **`DSA` / `Cherry` / `Dome` / `Typewriter (Round)`** keycaps with toggleable **Hollow Side Skirt** and real **`4.20 × 1.28 × 4.2 mm` Cherry MX `+` cross stem cavities**.
   - **Rotary Encoder EC11** & **Rotary Potentiometer (Poti)** — `WH148 16mm`, `Alpha 9mm (RV09)`, and `Alpha 24mm` mounts with anti-rotation tab pockets, `Ø7.2 mm` / `3/8"` bushing bores, and printable **Knurled / Smooth / Synth Skirted / Davies Fluted** knobs with carved **`6 mm` D-Shaft** or **T18 Round** bores.
-  - **Push Button** — All 6 standard maker sizes (`6×6 mm` & `12×12 mm` tactile, `Ø12 mm` PBS-33B, `Ø16 mm` metal/LED, `Ø24 mm` & `Ø30 mm` Sanwa arcade) with optional round/square plungers.
-  - **Gamepad D-Pad (4× 6×6)** — Top-down 3-piece assembly (4× molded `6×6 mm` tactile switch cradles, captive Classic Cross / 8-Way Disc rocker, and flush Press-Fit / 4× M2 Screw / Glue Header Bezel).
+  - **Switch** — Flush panel mounts for **Toggle 6 mm (`MTS-102`)**, **Slide PCB (`SS12D00`)**, **2-Hole Metal-Plate Slide Switches (`SS-12F15` 15 mm & `23 mm` 19 mm with M2 screw holes)**, and **KCD1 Snap-In Rockers**.
+  - **Push Button** — All 6 standard maker sizes (`6×6 mm` & `12×12 mm` tactile, `Ø12 mm` PBS-33B, `Ø16 mm` metal/LED, `Ø24 mm` & `Ø30 mm` Sanwa arcade) with FDM-calibrated clearances and optional round/square plungers.
+  - **Gamepad D-Pad** — Top-down 3-piece assembly (4× molded `6×6 mm` tactile switch cradles, captive Classic Cross / 8-Way Disc rocker, and flush micro-ribbed Press-Fit / 4× M2 Screw / Glue Header Bezel).
   - **Linear Slide Potentiometer (Fader)**.
 - **Output (Displays & LEDs):**
   - **TFT / LCD Display** — `2.8" ILI9341 Touch (ARCELI / MSP2807)`, `2.4" ILI9341`, `1.8" ST7735`, `1.28" Round IPS (GC9A01)`, and `16×2 Character LCD (HD44780)` with exact viewing window cutouts and 4× M3 mounting bores.
   - **0.96" I2C OLED** (with 4× M2 bores) & **5mm LED Bezel + Diffuser Dome**.
 - **Electronics:**
-  - **MCU Tray** — 8 datasheet-accurate profiles (**Arduino Pro Micro / Nice!Nano**, **Seeed XIAO**, **ESP32-C3 SuperMini**, **Raspberry Pi Pico**, **Arduino / ELEGOO Nano**, **ESP32 DevKit V1 30-Pin**, **ESP32-S3-DevKitC-1**, **ELEGOO / Arduino Uno R3**) with **`Align USB with Case Wall`** snapping and **`Auto USB Cable Cutout in Wall`**.
-  - **Perfboard `2.54 mm` Grid** — Configurable in **`cm`** (`Rectangle` or `Round / Disc`), toggling between **Stand on Feet** (elevated for solder clearance) and **Flush Bool Cutout** (direct wall perforation with zero added thickness).
+  - **MCU Tray** — 8 datasheet-accurate profiles (**Arduino Pro Micro / Nice!Nano**, **Seeed XIAO**, **ESP32-C3 SuperMini**, **Raspberry Pi Pico**, **Arduino / ELEGOO Nano**, **ESP32 DevKit V1 30-Pin**, **ESP32-S3-DevKitC-1**, **ELEGOO / Arduino Uno R3**) with **datasheet M-screw bosses**, **`Align to Wall`** snapping, and **`Auto Wall Cutout`** (which automatically yields to an external **USB Port** cover placed on the outside wall).
+  - **Perfboard Grid** — Configurable in **`cm`** (`Rectangle` or `Round / Disc`), toggling between **Stand on Feet** (elevated for solder clearance) and **Flush Cutout** (direct wall perforation with zero added thickness).
 - **Connectors, Sensors, Mounting & Layout:**
-  - Unified **USB Port** (`USB-C`, `Micro-USB`, `USB-A`, `USB-B`) with configurable outer border and internal MCU **Cable Boot Clearance**, plus **Cable Grommet**.
+  - Unified **USB Port** (`USB-C`, `Micro-USB`, `USB-A`, `USB-B`) with magnetic MCU USB-axis snapping, clean wall-cover pocket cutout, configurable outer border, and **Cable Clearance**, plus **Cable Grommet**.
   - **Ultrasonic HC-SR04**, **IR Sensor**, & **Camera Module** (`ESP32-CAM OV2640` with flash LED cutout & PCB cradle, `Raspberry Pi Camera v2/v3` with 4× M2 bosses, and `OV7670` with 4× M3 bosses).
-  - **Magnet Cutout (Bool)** (matching all 7 Host magnet sizes), **Screw Standoff**, **Cable Clip**, **Blank Modular Tile**, **Angled Tenting Wedge**.
+  - **Magnet Pocket**, **Screw Standoff**, **Cable Clip**, **Blank Tile**, & **Tenting Wedge** (4 ergonomic profiles + silicone feet / magnet base pockets + hollow base).
 - **3D Icons, Emojis & Text (Etch or Extrude):**
   - Search **382 Google Material Symbols** (or type any Material Symbol name), **208 keyword-searchable Emojis**, or custom **Text** with live font preview across 6 Google Fonts (`Roboto Flex`, `Space Grotesk`, `Roboto Mono`, `Orbitron`, `Press Start 2P`, `Playfair Display`).
   - Place as standalone embossed/etched decals on any case surface, **or etch/extrude directly onto Keycaps and Knobs** with individual filament color slots.
@@ -68,7 +78,7 @@ No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **
 - **Interactive 3D Editor:** Click-and-drag placement across Top Shell, Side Walls, and Bottom Tub/Lid with X-ray placement ghosts; center-anchored **3D Move + Rotate Gizmo**; **26-zone CAD ViewCube** (faces, edges, corners + `⟲ ISO ⟳`); smooth screen-space **Panning** (Right-click / Shift+Drag / Middle-click); `Grid` snap resolution (`1`, `1/2`, `1/4`, `1/8`); **M3 Expressive Sliders**; and a **3-Stage Shading Toggle** (**Wire** · **Simple** · **Studio** 3-point lighting with soft shadows & reflections).
 - **M3 Expressive Scene Graph:** Independent resizable Standard Side Sheet with segmented expandable groups (**Top Shell**, **Bottom Part**, **Not Used**), drag-and-drop between folders or directly onto the 3D Host, drag-off-host to stash in **Not Used**, non-destructive Host switching, **No Caps** toggle, and per-part visibility.
 - **Live Code Tab:** Inspect and live-edit each component's Three.js geometry builder directly in the Detail Sheet.
-- **Project Tools:** Generative **`Surprise Me`** engine (100%-packed Square, Circle & Cube designs permuting the 4 canonical Casey filaments), **New Project**, **Undo / Redo** (`⌘Z` / `⌘Y` / `⌘⇧Z`), **Save / Load** to browser `localStorage`, and **Export Parts .ZIP** with custom project naming and an M3 Linear Progress Indicator.
+- **Project Tools:** Generative **`Surprise Me`** engine (100%-packed Square, Circle & Cube designs permuting the 4 canonical Casey filaments), **New Project**, **Undo / Redo** (`⌘Z` / `⌘Y` / `⌘⇧Z`), **Save / Load** to browser `localStorage` with **3D preview thumbnails**, **Clear All** on **`Not Used`**, and **Export Parts .ZIP** with custom project naming and an M3 Linear Progress Indicator.
 
 ---
 
@@ -93,6 +103,7 @@ To deploy on **GitHub Pages**, push this repository and enable Pages from the ro
 ├── index.html                  # Main 4-pane M3 workbench app & dialogs
 ├── styles.css                  # Flat Dark Material Design 3 theme & Casey palette
 ├── README.md
+├── GUIDELINES.md               # Standardized M3 component UI & CAD guidelines
 ├── js/
 │   ├── main.js                 # App bootstrap, event bus, undo/redo, storage, randomizer
 │   ├── state.js                # Central reactive state store & footprint helper

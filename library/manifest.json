@@ -1111,6 +1111,21 @@
           "showWhen": {
             "alignWithWall": true
           }
+        },
+        {
+          "id": "mountingHoles",
+          "label": "Screw Holes",
+          "type": "checkbox",
+          "default": true,
+          "showWhen": {
+            "board": [
+              "pico",
+              "nano",
+              "esp32",
+              "esp32_s3",
+              "uno_r3"
+            ]
+          }
         }
       ],
       "params": [
