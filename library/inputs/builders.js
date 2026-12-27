@@ -607,10 +607,15 @@ export function buildGamepadDpad(cfg, tokens = {}) {
   const recessR = headerR + radialClear;
   const outerR = recessR + 1.6;
 
-  const headerThick = 2.0;      // Y = -2.0 .. 0.0 (flush with top faceplate!)
-  const wellFloorY = -3.8;      // Gives 1.8 mm vertical clearance for 1.2 mm D-pad flange to rock
-  const cradleDepth = 4.6;      // Holds 6×6×5 mm tactile switch bodies cleanly
-  const cradleBotY = wellFloorY - cradleDepth;
+  const headerThick = 2.0;      // Y = -2.0 .. 0.0 (flush cover!)
+  const flangeH = 1.2;          // D-Pad ground plate thickness
+  const coverGap = 0.6;         // Clearance between top of D-Pad flange (-2.6) and underside of cover (-2.0)
+  const flangeBaseY = -(headerThick + coverGap + flangeH); // -3.8 mm (exact height where switch plunger tips sit!)
+  const switchH = Math.max(4.3, parseFloat(cfg.variants?.switchHeight ?? '5.0') || 5.0);
+  const switchBodyH = 3.5;      // Standard 6×6 tactile plastic housing height
+  const pocketFloorY = flangeBaseY - switchH;         // e.g. -8.8 mm for 5.0 mm switch
+  const wellFloorY = pocketFloorY + switchBodyH;      // e.g. -5.3 mm (switch body flush in cradle, plunger rises to -3.8)
+  const cradleBotY = pocketFloorY - 1.4;              // 1.4 mm solid cradle floor under switches (with pin slots)
   const swOffset = Math.max(5.8, span / 2 - 4.2);
   const switchCenters = [
     [swOffset, 0],
@@ -641,16 +646,17 @@ export function buildGamepadDpad(cfg, tokens = {}) {
 
   // Carve the 4× 6.55×6.55 mm tactile switch sockets straight down into the well floor + bottom pin exit slots
   for (const [sx, sz] of switchCenters) {
-    // Top-entry 6.55×6.55 mm tactile switch pocket (Y = cradleBotY + 1.2 .. wellFloorY + 0.5)
-    wellCuts.push(makeBox(6.55, cradleDepth - 0.6, 6.55, sx, cradleBotY + 1.2, sz));
-    // Bottom pin/wire exit slot through the floor of each switch pocket
+    // Top-entry 6.55×6.55 mm tactile switch pocket (Y = pocketFloorY .. wellFloorY + 0.5)
+    wellCuts.push(makeBox(6.55, wellFloorY - pocketFloorY + 0.5, 6.55, sx, pocketFloorY, sz));
+    // Bottom pin/wire exit slot through the 1.4 mm floor of each switch pocket
     wellCuts.push(makeBox(5.8, 2.4, 3.8, sx, cradleBotY - 0.5, sz));
     wellCuts.push(makeBox(3.8, 2.4, 5.8, sx, cradleBotY - 0.5, sz));
   }
 
   let cradleSolid = csgSubtract(wellOuterBody, wellCuts);
-  // Central rocker pivot post rising 0.6 mm from well floor so opposite directions can't press together
-  const centerPivotPost = makeCylinder(1.6, 2.0, 0.8, 20, 0, wellFloorY - 0.2, 0);
+  // Central rocker pivot post rising from wellFloorY to 0.1 mm below the flat D-Pad ground plate (flangeBaseY)
+  const pivotPostH = Math.max(0.5, (flangeBaseY - 0.1) - wellFloorY);
+  const centerPivotPost = makeCylinder(1.1, 1.8, pivotPostH, 20, 0, wellFloorY - 0.2, 0);
   cradleSolid = csgUnion([cradleSolid, centerPivotPost]);
 
   parts.push({
@@ -730,11 +736,9 @@ export function buildGamepadDpad(cfg, tokens = {}) {
     capGroup: 'header',
   });
 
-  // 4. Separate Printable Part B: Captive D-Pad Rocker Cross (drops onto the 4 tactile switches!)
+  // 4. Separate Printable Part B: Captive D-Pad Rocker Cross (100% flat underside for clean Print Bed printing!)
   if (style !== 'none') {
     const capGeos = [];
-    const flangeBaseY = wellFloorY + 0.4; // -3.4 mm
-    const flangeH = 1.2;
     capGeos.push(makeCylinder(flangeR, flangeR, flangeH, 36, 0, flangeBaseY, 0));
 
     if (style === 'disc') {
@@ -744,11 +748,6 @@ export function buildGamepadDpad(cfg, tokens = {}) {
     const armTotalH = capH - flangeBaseY;
     capGeos.push(makeBox(span - 0.3, armTotalH, armW - 0.3, 0, flangeBaseY, 0));
     capGeos.push(makeBox(armW - 0.3, armTotalH, span - 0.3, 0, flangeBaseY, 0));
-
-    // Underside rocker pivot dimple/nub matching the center pivot post
-    const pivot = new THREE.SphereGeometry(1.3, 16, 12);
-    pivot.translate(0, flangeBaseY, 0);
-    capGeos.push(pivot);
 
     let dpadCap = csgUnion(capGeos);
     const dimple = new THREE.SphereGeometry(armW * 0.38, 18, 12);

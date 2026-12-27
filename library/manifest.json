@@ -602,6 +602,26 @@
               "label": "Glue"
             }
           ]
+        },
+        {
+          "id": "switchHeight",
+          "label": "Switch Height",
+          "type": "select",
+          "default": "5.0",
+          "options": [
+            {
+              "value": "4.3",
+              "label": "4.3 mm"
+            },
+            {
+              "value": "5.0",
+              "label": "5.0 mm"
+            },
+            {
+              "value": "6.0",
+              "label": "6.0 mm"
+            }
+          ]
         }
       ],
       "params": [
