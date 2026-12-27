@@ -846,6 +846,88 @@ export class SceneManager {
     }
   }
 
+  /**
+   * Compute outer-wall USB exit anchors for every wall-aligned MCU Tray in the scene.
+   * Used to (1) magnetically snap external USB Ports onto the exact MCU USB axis, and
+   * (2) suppress the MCU's raw rectangular wall cutout when an external USB Port covers it!
+   */
+  _getMcuWallUsbAnchors() {
+    if (!state.host.boxMode || state.host.shape === 'sphere') return [];
+    const dims = getHostDimensions(state.host, state.tokens);
+    const wallsOnBottom = (state.host.wallsOn || 'bottom') === 'bottom';
+    const anchors = [];
+
+    for (const inst of state.instances) {
+      if (inst.target === 'unused' || inst.componentId !== 'mcu_mount') continue;
+      if ((inst.config?.variants?.alignWithWall ?? true) === false) continue;
+      if (Math.abs(inst.normal?.[1] ?? 1) < 0.7) continue;
+
+      const board = MCU_PROFILES[inst.config?.variants?.board ?? 'pro_micro'] ?? MCU_PROFILES.pico;
+      const standoffH = inst.config?.params?.standoffHeight ?? 4.0;
+      const usbX = board.usbOffsetX ?? 0;
+      const usbCenterY = 1.6 + standoffH + board.pcbT + board.usbH / 2;
+      const rotRad = THREE.MathUtils.degToRad(inst.config?.rotation ?? 0);
+      const dirX = Math.sin(rotRad);
+      const dirZ = Math.cos(rotRad);
+      const rightX = Math.cos(rotRad);
+      const rightZ = -Math.sin(rotRad);
+
+      const instTarget = inst.target || 'host';
+      const wallTarget = instTarget === 'bottom' && !wallsOnBottom ? 'host' : instTarget;
+      const wallY =
+        instTarget === 'bottom' && wallTarget === 'host'
+          ? -state.host.depth + inst.position[1] + usbCenterY
+          : inst.position[1] + usbCenterY;
+
+      let wx, wz, nx, nz;
+      if (state.host.shape === 'circle') {
+        const r = dims.radius;
+        wx = dirX * r + rightX * usbX;
+        wz = dirZ * r + rightZ * usbX;
+        const len = Math.hypot(wx, wz) || 1;
+        nx = wx / len;
+        nz = wz / len;
+      } else if (Math.abs(dirZ) >= Math.abs(dirX)) {
+        const sgn = Math.sign(dirZ) || 1;
+        wx = inst.position[0] + rightX * usbX;
+        wz = sgn * (dims.depth / 2);
+        nx = 0;
+        nz = sgn;
+      } else {
+        const sgn = Math.sign(dirX) || 1;
+        wx = sgn * (dims.width / 2);
+        wz = inst.position[2] + rightZ * usbX;
+        nx = sgn;
+        nz = 0;
+      }
+
+      anchors.push({
+        mcuId: inst.id,
+        wallTarget,
+        position: [wx, wallY, wz],
+        normal: [nx, 0, nz],
+      });
+    }
+    return anchors;
+  }
+
+  _isMcuUsbCoveredByPort(mcuId, anchors) {
+    const anchor = anchors.find((a) => a.mcuId === mcuId);
+    if (!anchor) return false;
+    const aPos = new THREE.Vector3(...anchor.position);
+    const aNorm = new THREE.Vector3(...anchor.normal);
+
+    for (const inst of state.instances) {
+      if (inst.target === 'unused' || inst.componentId !== 'usb_port') continue;
+      if ((inst.target || 'host') !== anchor.wallTarget) continue;
+      const pNorm = new THREE.Vector3(...(inst.normal || [0, 1, 0])).normalize();
+      if (pNorm.dot(aNorm) < 0.85) continue;
+      const pPos = new THREE.Vector3(...inst.position);
+      if (pPos.distanceTo(aPos) <= 8.5) return true;
+    }
+    return false;
+  }
+
   rebuildHostAndCsg() {
     this._clearGroup(this.hostGroup);
     this._clearGroup(this.bottomPlateGroup);
@@ -862,7 +944,25 @@ export class SceneManager {
 
     // Apply CSG boolean subtractions for all Top Shell instances
     // + mirror USB wall cutouts from Bottom-Part MCU Trays only when high walls are on the Top Shell!
-    const hostInstances = state.instances.filter((i) => (i.target || 'host') === 'host');
+    // If an external USB Port is placed over an MCU Tray's wall hole, suppress the raw MCU cutout
+    // so the external USB Port's finished faceplate + exact opening cleanly covers & replaces it!
+    const mcuAnchors = this._getMcuWallUsbAnchors();
+    const withCoveredMcuCheck = (inst) => {
+      if (inst.componentId === 'mcu_mount' && this._isMcuUsbCoveredByPort(inst.id, mcuAnchors)) {
+        return {
+          ...inst,
+          config: {
+            ...inst.config,
+            variants: { ...(inst.config?.variants || {}), autoUsbCutout: false },
+          },
+        };
+      }
+      return inst;
+    };
+
+    const hostInstances = state.instances
+      .filter((i) => (i.target || 'host') === 'host')
+      .map(withCoveredMcuCheck);
     const bottomMcuWallCuts =
       state.host.boxMode && (state.host.wallsOn || 'bottom') !== 'bottom'
         ? state.instances
@@ -871,7 +971,8 @@ export class SceneManager {
                 i.target === 'bottom' &&
                 i.componentId === 'mcu_mount' &&
                 (i.config.variants?.alignWithWall ?? true) &&
-                (i.config.variants?.autoUsbCutout ?? true)
+                (i.config.variants?.autoUsbCutout ?? true) &&
+                !this._isMcuUsbCoveredByPort(i.id, mcuAnchors)
             )
             .map((i) => ({
               ...i,
@@ -935,7 +1036,9 @@ export class SceneManager {
       this.rawBottomCollider.updateMatrixWorld(true);
 
       // Apply CSG boolean subtractions for all instances placed on the Bottom Part!
-      const bottomInstances = state.instances.filter((i) => i.target === 'bottom');
+      const bottomInstances = state.instances
+        .filter((i) => i.target === 'bottom')
+        .map(withCoveredMcuCheck);
       const finalBottomGeo = applyBooleanSubtractions(rawBottomGeo, bottomInstances, state.tokens);
       rawBottomGeo.dispose();
 
@@ -1294,6 +1397,30 @@ export class SceneManager {
           snapped.position[2] = THREE.MathUtils.clamp(snapped.position[2], -clampZ, clampZ);
           autoRotation = -90;
         }
+      }
+    }
+
+    // Magnetic Snap for external USB Port onto any wall-aligned MCU Tray's exact USB axis!
+    if (componentId === 'usb_port' && Math.abs(snapped.normal[1]) < 0.35) {
+      const anchors = this._getMcuWallUsbAnchors();
+      const sNorm = new THREE.Vector3(...snapped.normal).normalize();
+      let bestAnchor = null;
+      let bestDist = 14.0;
+      for (const a of anchors) {
+        if (a.wallTarget !== target) continue;
+        const aNorm = new THREE.Vector3(...a.normal);
+        if (aNorm.dot(sNorm) < 0.85) continue;
+        const d = localPoint.distanceTo(new THREE.Vector3(...a.position));
+        if (d < bestDist) {
+          bestDist = d;
+          bestAnchor = a;
+        }
+      }
+      if (bestAnchor) {
+        snapped.position = [...bestAnchor.position];
+        snapped.normal = [...bestAnchor.normal];
+        snapped.quaternion = normalToQuaternion(new THREE.Vector3(...bestAnchor.normal));
+        autoRotation = 0;
       }
     }
 
@@ -1732,6 +1859,52 @@ export class SceneManager {
         emit('move-instance-target', { instId: inst.id, target: 'unused' });
       }
     });
+  }
+
+  /**
+   * Capture a compact JPEG preview thumbnail of the current 3D scene for the Saved Projects modal.
+   * Temporarily hides interactive gizmos/ghosts and renders a fresh frame so it works without preserveDrawingBuffer.
+   */
+  captureThumbnail(width = 220, height = 148) {
+    try {
+      const prevGizmoVis = this.gizmoGroup.visible;
+      const prevGhostVis = this.ghostGroup.visible;
+      this.gizmoGroup.visible = false;
+      this.ghostGroup.visible = false;
+      this.renderer.render(this.scene, this.camera);
+
+      const src = this.renderer.domElement;
+      const out = document.createElement('canvas');
+      out.width = width;
+      out.height = height;
+      const ctx = out.getContext('2d');
+      ctx.fillStyle = '#131717';
+      ctx.fillRect(0, 0, width, height);
+
+      // Center-crop source canvas to match thumbnail aspect ratio cleanly
+      const srcW = src.width || 1;
+      const srcH = src.height || 1;
+      const targetAspect = width / height;
+      const srcAspect = srcW / srcH;
+      let sx = 0, sy = 0, sw = srcW, sh = srcH;
+      if (srcAspect > targetAspect) {
+        sw = srcH * targetAspect;
+        sx = (srcW - sw) / 2;
+      } else {
+        sh = srcW / targetAspect;
+        sy = (srcH - sh) / 2;
+      }
+      ctx.drawImage(src, sx, sy, sw, sh, 0, 0, width, height);
+
+      this.gizmoGroup.visible = prevGizmoVis;
+      this.ghostGroup.visible = prevGhostVis;
+      this.renderer.render(this.scene, this.camera);
+
+      return out.toDataURL('image/jpeg', 0.8);
+    } catch (err) {
+      console.warn('Thumbnail capture skipped:', err);
+      return null;
+    }
   }
 
   _updatePointer(e) {

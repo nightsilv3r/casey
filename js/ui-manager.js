@@ -2436,9 +2436,34 @@ return { host, tokens };`;
       for (const proj of items) {
         const row = document.createElement('div');
         row.className = 'saved-project-row';
+        const h = proj.host || {};
+
+        const thumb = document.createElement('div');
+        thumb.className = 'saved-project-thumb';
+        if (proj.thumbnail) {
+          const img = document.createElement('img');
+          img.src = proj.thumbnail;
+          img.alt = `${proj.name} preview`;
+          thumb.appendChild(img);
+        } else {
+          const shapeIcon =
+            h.shape === 'sphere'
+              ? 'public'
+              : h.shape === 'cube'
+              ? 'deployed_code'
+              : h.shape === 'circle'
+              ? 'circle'
+              : 'crop_square';
+          const dots = (Array.isArray(proj.filaments) ? proj.filaments : [])
+            .slice(0, 4)
+            .map((f) => `<span style="background:${f?.color || '#888'}"></span>`)
+            .join('');
+          thumb.classList.add('is-fallback');
+          thumb.innerHTML = `<span class="ms">${shapeIcon}</span><div class="thumb-dots">${dots}</div>`;
+        }
+
         const info = document.createElement('div');
         info.className = 'saved-project-info';
-        const h = proj.host || {};
         const count = Array.isArray(proj.instances) ? proj.instances.length : 0;
         const when = proj.savedAt ? new Date(proj.savedAt).toLocaleString() : '';
         info.innerHTML = `
@@ -2454,7 +2479,7 @@ return { host, tokens };`;
           const updated = onDelete(proj.name);
           render(updated);
         });
-        row.append(info, delBtn);
+        row.append(thumb, info, delBtn);
         row.addEventListener('click', () => {
           onLoad(proj);
           close();

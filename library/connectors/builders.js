@@ -6,6 +6,7 @@ import {
   makeRectFrame,
   makeRectGroove,
   pillShape,
+  roundedRectShape,
 } from '../../js/geometry-utils.js';
 
 /**
@@ -46,6 +47,14 @@ export function buildUsbPort(cfg) {
         colorSlot: cfg.colorSlot,
         role: 'core',
       });
+      // Clear the Host surface pocket behind the bezel so flush Y=0 faces never z-fight
+      // (stops 0.15 mm short of -skirtDepth so same-color CSG union stays watertight!)
+      const pocketShape = pillShape(s.w + innerBorder * 2, s.h + innerBorder * 2);
+      parts.push({
+        geometry: extrudeVertical(pocketShape, skirtDepth + 0.5, -skirtDepth + 0.15, false),
+        isHostCutout: true,
+        role: 'cutout',
+      });
       if (isFlush) {
         parts.push({
           geometry: makePillGroove(s.w, s.h, border, 0.95, 0.6),
@@ -66,6 +75,7 @@ export function buildUsbPort(cfg) {
       const outerD = s.h + border * 2;
       const frameW = isFlush ? Math.max(s.w + 0.7, outerW - 2.0) : outerW;
       const frameD = isFlush ? Math.max(s.h + 0.7, outerD - 2.0) : outerD;
+      const cr = Math.min(1.0, border * 0.6);
       parts.push({
         geometry: makeRectFrame(
           frameW,
@@ -74,14 +84,21 @@ export function buildUsbPort(cfg) {
           s.h,
           bezelH + skirtDepth,
           -skirtDepth,
-          Math.min(1.0, border * 0.6)
+          cr
         ),
         colorSlot: cfg.colorSlot,
         role: 'core',
       });
+      // Clear the Host surface pocket behind the bezel so flush Y=0 faces never z-fight
+      const pocketShape = roundedRectShape(frameW, frameD, cr);
+      parts.push({
+        geometry: extrudeVertical(pocketShape, skirtDepth + 0.5, -skirtDepth + 0.15, false),
+        isHostCutout: true,
+        role: 'cutout',
+      });
       if (isFlush) {
         parts.push({
-          geometry: makeRectGroove(outerW, outerD, 0.95, 0.6, Math.min(1.0, border * 0.6)),
+          geometry: makeRectGroove(outerW, outerD, 0.95, 0.6, cr),
           isHostCutout: true,
           role: 'cutout',
         });

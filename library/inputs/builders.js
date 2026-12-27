@@ -603,7 +603,7 @@ export function buildGamepadDpad(cfg, tokens = {}) {
   const flangeR = span / 2 + 0.8;
   const wellR = flangeR + 0.45;
   const headerR = wellR + (headerFit === 'screws' ? 2.6 : 1.5); // Sleek compact flush D-Pad Header Bezel
-  const radialClear = headerFit === 'press_fit' ? 0.12 : headerFit === 'screws' ? 0.25 : 0.30;
+  const radialClear = headerFit === 'press_fit' ? 0.06 : headerFit === 'screws' ? 0.25 : 0.30;
   const recessR = headerR + radialClear;
   const outerR = recessR + 1.6;
 
@@ -689,7 +689,27 @@ export function buildGamepadDpad(cfg, tokens = {}) {
   });
 
   // 3. Separate Printable Part A: Clean Circular Flush D-Pad Header Bezel (zero external appendices!)
-  const headerBody = makeCylinder(headerR, headerR, headerThick, 44, 0, -headerThick, 0);
+  let headerBody = makeCylinder(
+    headerR,
+    headerFit === 'press_fit' ? headerR - 0.08 : headerR,
+    headerThick,
+    44,
+    0,
+    -headerThick,
+    0
+  );
+  // Press-Fit: 8 tiny internal micro crush-ribs (0.18 mm radial, recessed 0.35 mm from bottom for easy lead-in)
+  // that compress locally against the circular recess wall so the cover locks firmly and never falls out!
+  if (headerFit === 'press_fit') {
+    const ribs = [headerBody];
+    const ribH = headerThick - 0.45;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 + Math.PI / 8;
+      const rib = makeCylinder(0.24, 0.16, ribH, 8, Math.cos(a) * (headerR - 0.04), -headerThick + 0.35, Math.sin(a) * (headerR - 0.04));
+      ribs.push(rib);
+    }
+    headerBody = csgUnion(ribs);
+  }
   const headerCuts = [
     makeBox(span + play * 2, headerThick + 1.2, armW + play * 2, 0, -headerThick - 0.6, 0),
     makeBox(armW + play * 2, headerThick + 1.2, span + play * 2, 0, -headerThick - 0.6, 0),

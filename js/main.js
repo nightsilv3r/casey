@@ -384,7 +384,18 @@ async function init() {
     }
   };
   const writeSavedProjects = (list) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    } catch {
+      // Fallback if localStorage quota is tight: strip thumbnails from older entries
+      const slim = list.map((p, idx) => (idx === 0 ? p : { ...p, thumbnail: null }));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+      } catch {
+        const noThumbs = list.map((p) => ({ ...p, thumbnail: null }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(noThumbs));
+      }
+    }
   };
 
   let lastProjectName = '';
@@ -410,9 +421,11 @@ async function init() {
     if (!name) return;
 
     lastProjectName = name;
+    const thumbnail = scene.captureThumbnail(220, 148);
     const snapshot = {
       name,
       savedAt: Date.now(),
+      thumbnail,
       tokens: structuredClone(state.tokens),
       filaments: structuredClone(state.filaments),
       host: structuredClone(state.host),
