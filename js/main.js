@@ -532,7 +532,7 @@ async function init() {
   const loadReadme = async () => {
     if (cachedReadme) return cachedReadme;
     try {
-      const res = await fetch('./README.md');
+      const res = await fetch('./README.md', { cache: 'no-cache' });
       if (res.ok) {
         cachedReadme = await res.text();
         const verMatch = cachedReadme.match(/\(v[\d.]+\)/i);
