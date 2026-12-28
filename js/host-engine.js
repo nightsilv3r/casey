@@ -1069,7 +1069,13 @@ export function normalToQuaternion(normalVec) {
  * drawing major cell boundaries around the exact `cols × rows` 1U grid + side-wall placing grids!
  */
 export function createHostGridHelper(host, tokens, options = {}) {
-  const { includeSides = true, spherePart = 'deckel', sideRange = null, bottomY = null } = options;
+  const {
+    includeSides = true,
+    spherePart = 'deckel',
+    sideRange = null,
+    bottomY = null,
+    showMmLabels = false,
+  } = options;
   const group = new THREE.Group();
 
   const u = tokens.unitMm + Math.max(0, tokens.gapMm ?? 0);
@@ -1418,6 +1424,131 @@ export function createHostGridHelper(host, tokens, options = {}) {
   } else {
     addThickGridBars(minorPts, 0.20, 0x222929, 0.38);
     addThickGridBars(majorPts, 0.36, 0x161b1b, 0.72);
+  }
+
+  // Optional crisp millimeter ruler labels along the front (+Z) & left (-X) edges of the Top Shell
+  // Shown strictly on the 1 and 1/2 U steps (never cluttering 1/4 or 1/8 sub-lines!)
+  if (showMmLabels && (host.shape === 'square' || host.shape === 'cube' || host.shape === 'circle')) {
+    const labelSubDivs = tokens.snapFraction >= 0.75 ? 1 : 2; // 1 step -> every 1U; 1/2, 1/4, 1/8 -> every 1/2U
+    const labelStep = u / labelSubDivs;
+    const topY = host.shape === 'cube' ? cubeHeight / 2 + 0.18 : 0.18;
+
+    const fmtMm = (v, isLast = false) => {
+      const rounded = Math.round(v * 10) / 10;
+      const str = Math.abs(rounded - Math.round(rounded)) < 0.05 ? String(Math.round(rounded)) : rounded.toFixed(1);
+      return isLast ? `${str}mm` : str;
+    };
+
+    const addMmLabel = (text, x, y, z, isMajor, rotX = -Math.PI / 2, rotY = 0) => {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const fontPx = isMajor ? 36 : 28;
+      ctx.font = `700 ${fontPx}px "Roboto Mono", monospace`;
+      const textW = Math.ceil(ctx.measureText(text).width);
+      canvas.width = Math.max(32, textW + 14);
+      canvas.height = fontPx + 12;
+      ctx.font = `700 ${fontPx}px "Roboto Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isMajor ? '#e8efe8' : '#9aa8a4';
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.minFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      const planeH = isMajor ? 3.2 : 2.5;
+      const planeW = planeH * (canvas.width / canvas.height);
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(planeW, planeH),
+        new THREE.MeshBasicMaterial({
+          map: tex,
+          transparent: true,
+          opacity: isMajor ? 0.92 : 0.72,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.y = rotY;
+      mesh.rotation.x = rotX;
+      mesh.position.set(x, y, z);
+      group.add(mesh);
+    };
+
+    // Place horizontal border labels at the rim top (for Bottom Tub with sideRange, put at yTop of the tub!)
+    const rimY =
+      includeSides && host.boxMode && sideRange
+        ? sideRange[1] + 0.18
+        : topY;
+
+    if (host.shape === 'square' || host.shape === 'cube') {
+      const halfGridW = (host.cols * u) / 2;
+      const halfGridD = (host.rows * u) / 2;
+      const frontZ = depth / 2 + 2.8;
+      const leftX = -(width / 2) - 3.8;
+      const countX = Math.round(host.cols * labelSubDivs);
+      const countZ = Math.round(host.rows * labelSubDivs);
+
+      for (let i = 0; i <= countX; i++) {
+        const mm = i * labelStep;
+        const x = -halfGridW + mm;
+        addMmLabel(fmtMm(mm, i === countX), x, rimY, frontZ, i % labelSubDivs === 0);
+      }
+      for (let j = 0; j <= countZ; j++) {
+        const mm = j * labelStep;
+        const z = -halfGridD + mm;
+        addMmLabel(fmtMm(mm, j === countZ), leftX, rimY, z, j % labelSubDivs === 0);
+      }
+
+      // Vertical side-wall height mm labels (0, mid, top) on Front (+Z) & Left (-X) outer walls!
+      if (includeSides && host.boxMode) {
+        const thick = Math.max(1.5, host.thickness);
+        const boxDepth = Math.max(thick + 4, host.depth);
+        const yBot = sideRange ? sideRange[0] : host.shape === 'cube' ? -cubeHeight / 2 : -boxDepth;
+        const yTop = sideRange ? sideRange[1] : host.shape === 'cube' ? cubeHeight / 2 : -thick;
+        const hSpan = Math.max(1, yTop - yBot);
+        const vSteps = labelSubDivs === 1 ? [0, 1] : [0, 0.5, 1];
+        for (const t of vSteps) {
+          const y = yBot + t * hSpan;
+          const mm = t * hSpan;
+          const isMaj = t === 0 || t === 1;
+          const txt = fmtMm(mm, t === 1);
+          // Front wall left edge (facing +Z)
+          addMmLabel(txt, -(width / 2) - 3.2, y, depth / 2 + 0.15, isMaj, 0, 0);
+          // Left wall front edge (facing -X)
+          addMmLabel(txt, -(width / 2) - 0.15, y, depth / 2 + 3.2, isMaj, 0, -Math.PI / 2);
+        }
+      }
+    } else if (host.shape === 'circle') {
+      const diaU = Math.max(1, Math.round(host.diameterU ?? 5));
+      const halfGrid = (diaU * u) / 2;
+      const count = Math.round(diaU * labelSubDivs);
+      const frontZ = radius + 2.8;
+      const leftX = -radius - 3.8;
+
+      for (let i = 0; i <= count; i++) {
+        const mm = i * labelStep;
+        const coord = -halfGrid + mm;
+        addMmLabel(fmtMm(mm, i === count), coord, rimY, frontZ, i % labelSubDivs === 0);
+        addMmLabel(fmtMm(mm, i === count), leftX, rimY, coord, i % labelSubDivs === 0);
+      }
+
+      // Vertical side-wall height mm labels on cylindrical outer wall
+      if (includeSides && host.boxMode) {
+        const thick = Math.max(1.5, host.thickness);
+        const boxDepth = Math.max(thick + 4, host.depth);
+        const yBot = sideRange ? sideRange[0] : -boxDepth;
+        const yTop = sideRange ? sideRange[1] : -thick;
+        const hSpan = Math.max(1, yTop - yBot);
+        const vSteps = labelSubDivs === 1 ? [0, 1] : [0, 0.5, 1];
+        for (const t of vSteps) {
+          const y = yBot + t * hSpan;
+          const mm = t * hSpan;
+          const isMaj = t === 0 || t === 1;
+          addMmLabel(fmtMm(mm, t === 1), -radius - 3.2, y, 0, isMaj, 0, 0);
+        }
+      }
+    }
   }
 
   return group;

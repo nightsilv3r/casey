@@ -601,22 +601,27 @@ export function buildGamepadDpad(cfg, tokens = {}) {
   const play = 0.45; // Smooth rocker clearance around cross opening
 
   const flangeR = span / 2 + 0.8;
-  const wellR = flangeR + 0.45;
+  const swOffset = Math.max(5.8, span / 2 - 4.2);
+  const isFourButtons = style === 'buttons_4';
+  const btnR = Math.max(2.8, Math.min(armW * 0.48, swOffset * 0.56));
+  const btnFlangeR = btnR + 1.1;
+  const wellR = isFourButtons
+    ? Math.max(flangeR + 0.45, swOffset + btnFlangeR + 0.35)
+    : flangeR + 0.45;
   const headerR = wellR + (headerFit === 'screws' ? 2.6 : 1.5); // Sleek compact flush D-Pad Header Bezel
   const radialClear = headerFit === 'press_fit' ? 0.06 : headerFit === 'screws' ? 0.25 : 0.30;
   const recessR = headerR + radialClear;
   const outerR = recessR + 1.6;
 
   const headerThick = 2.0;      // Y = -2.0 .. 0.0 (flush cover!)
-  const flangeH = 1.2;          // D-Pad ground plate thickness
-  const coverGap = 2.2;         // Generous clearance between top of D-Pad flange (-4.2) and underside of cover (-2.0)
+  const flangeH = 1.2;          // D-Pad / button ground plate thickness
+  const coverGap = 2.2;         // Generous clearance between top of flange (-4.2) and underside of cover (-2.0)
   const flangeBaseY = -(headerThick + coverGap + flangeH); // -5.4 mm
   const switchH = Math.max(4.3, parseFloat(cfg.variants?.switchHeight ?? '5.0') || 5.0);
   const switchBodyH = 3.5;      // Standard 6×6 tactile plastic housing height
   const pocketFloorY = flangeBaseY - switchH - 0.4;   // +2.0 mm deeper overall (e.g. -10.8 mm for 5.0 mm switch)
   const wellFloorY = pocketFloorY + switchBodyH;      // e.g. -7.3 mm (switch body flush in cradle, plunger rises to -5.4)
   const cradleBotY = pocketFloorY - 1.4;              // 1.4 mm solid cradle floor under switches (with pin slots)
-  const swOffset = Math.max(5.8, span / 2 - 4.2);
   const switchCenters = [
     [swOffset, 0],
     [-swOffset, 0],
@@ -654,10 +659,12 @@ export function buildGamepadDpad(cfg, tokens = {}) {
   }
 
   let cradleSolid = csgSubtract(wellOuterBody, wellCuts);
-  // Central rocker pivot post rising from wellFloorY to 0.1 mm below the flat D-Pad ground plate (flangeBaseY)
-  const pivotPostH = Math.max(0.5, (flangeBaseY - 0.1) - wellFloorY);
-  const centerPivotPost = makeCylinder(1.1, 1.8, pivotPostH, 20, 0, wellFloorY - 0.2, 0);
-  cradleSolid = csgUnion([cradleSolid, centerPivotPost]);
+  // Central rocker pivot post (for Cross / 8-Way Disc D-Pad; omitted for 4 individual buttons)
+  if (!isFourButtons) {
+    const pivotPostH = Math.max(0.5, (flangeBaseY - 0.1) - wellFloorY);
+    const centerPivotPost = makeCylinder(1.1, 1.8, pivotPostH, 20, 0, wellFloorY - 0.2, 0);
+    cradleSolid = csgUnion([cradleSolid, centerPivotPost]);
+  }
 
   parts.push({
     geometry: cradleSolid,
@@ -716,10 +723,14 @@ export function buildGamepadDpad(cfg, tokens = {}) {
     }
     headerBody = csgUnion(ribs);
   }
-  const headerCuts = [
-    makeBox(span + play * 2, headerThick + 1.2, armW + play * 2, 0, -headerThick - 0.6, 0),
-    makeBox(armW + play * 2, headerThick + 1.2, span + play * 2, 0, -headerThick - 0.6, 0),
-  ];
+  const headerCuts = isFourButtons
+    ? switchCenters.map(([sx, sz]) =>
+        makeCylinder(btnR + play, btnR + play, headerThick + 1.2, 28, sx, -headerThick - 0.6, sz)
+      )
+    : [
+        makeBox(span + play * 2, headerThick + 1.2, armW + play * 2, 0, -headerThick - 0.6, 0),
+        makeBox(armW + play * 2, headerThick + 1.2, span + play * 2, 0, -headerThick - 0.6, 0),
+      ];
   if (headerFit === 'screws') {
     const screwR = (wellR + headerR) / 2;
     for (const a of diagAngles) {
@@ -736,8 +747,109 @@ export function buildGamepadDpad(cfg, tokens = {}) {
     capGroup: 'header',
   });
 
-  // 4. Separate Printable Part B: Captive D-Pad Rocker Cross (100% flat underside for clean Print Bed printing!)
-  if (style !== 'none') {
+  // 4. Separate Printable Part B: Either 4 Individual Captive Buttons (ABXY) OR Captive D-Pad Rocker Cross
+  if (isFourButtons) {
+    const armMarkings = cfg.variants?.armMarkings ?? 'none';
+    const defaultArmIcons = {
+      up: { kind: 'material', value: 'keyboard_arrow_up', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+      right: { kind: 'material', value: 'keyboard_arrow_right', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+      down: { kind: 'material', value: 'keyboard_arrow_down', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+      left: { kind: 'material', value: 'keyboard_arrow_left', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+    };
+    const armIcons = cfg.variants?.armIcons || defaultArmIcons;
+    const btnDirs = [
+      { dir: 'up', x: 0, z: -swOffset, ang: -Math.PI / 2 },
+      { dir: 'right', x: swOffset, z: 0, ang: 0 },
+      { dir: 'down', x: 0, z: swOffset, ang: Math.PI / 2 },
+      { dir: 'left', x: -swOffset, z: 0, ang: Math.PI },
+    ];
+    const btnTotalH = capH - flangeBaseY;
+    const btnIconSize = Math.max(2.6, btnR * 1.15);
+
+    for (const b of btnDirs) {
+      const cg = `btn_${b.dir}`;
+      let btnGeo = csgUnion([
+        makeCylinder(btnFlangeR, btnFlangeR, flangeH, 28, b.x, flangeBaseY, b.z),
+        makeCylinder(btnR * 0.96, btnR, btnTotalH, 28, b.x, flangeBaseY, b.z),
+      ]);
+      const bCuts = [];
+      let bExtra = null;
+
+      if (armMarkings === 'arrows') {
+        const triLen = btnR * 0.95;
+        const triHalfW = btnR * 0.45;
+        const tri = new THREE.Shape();
+        tri.moveTo(triLen * 0.55, 0);
+        tri.lineTo(-triLen * 0.45, -triHalfW);
+        tri.lineTo(-triLen * 0.45, triHalfW);
+        tri.closePath();
+        const g = extrudeVertical(tri, 1.4, capH - 0.7, false);
+        g.rotateY(-b.ang);
+        g.translate(b.x, 0, b.z);
+        bCuts.push(g);
+      } else if (armMarkings === 'ridges') {
+        const barLen = btnR * 1.05;
+        for (const off of [-1.2, 0, 1.2]) {
+          const bar = makeBox(0.65, 1.3, barLen, off, capH - 0.65, 0);
+          bar.rotateY(-b.ang);
+          bar.translate(b.x, 0, b.z);
+          bCuts.push(bar);
+        }
+      } else if (armMarkings === 'dots') {
+        bCuts.push(makeCylinder(btnR * 0.3, btnR * 0.3, 1.3, 18, b.x, capH - 0.65, b.z));
+      } else if (armMarkings === 'icons') {
+        const spec = armIcons[b.dir] || defaultArmIcons[b.dir];
+        const aKind = spec?.kind ?? 'none';
+        const aVal = spec?.value ?? '';
+        if (
+          (aKind === 'material' || aKind === 'emoji' || aKind === 'text') &&
+          String(aVal).trim().length > 0
+        ) {
+          const aStyle = spec.style ?? 'etch';
+          const aSlot = Number(spec.colorSlot ?? 1);
+          const aFont = spec.font || 'Roboto Flex';
+          if (aStyle === 'etch') {
+            const gCuts = buildGlyphExtrusionGeometries(aKind, aVal, btnIconSize, 1.9, capH - 0.75, aFont);
+            gCuts.forEach((g) => g.translate(b.x, 0, b.z));
+            bCuts.push(...gCuts);
+            const inlays = buildGlyphExtrusionGeometries(aKind, aVal, btnIconSize, 0.22, capH - 0.72, aFont);
+            if (inlays.length > 0) {
+              inlays.forEach((g) => g.translate(b.x, 0, b.z));
+              bExtra = {
+                geometry: mergeNormalized(inlays),
+                colorSlot: aSlot,
+                previewOnly: true,
+                role: 'cap',
+                capGroup: cg,
+              };
+            }
+          } else {
+            const gRaise = buildGlyphExtrusionGeometries(aKind, aVal, btnIconSize, 1.05, capH - 0.25, aFont);
+            if (gRaise.length > 0) {
+              gRaise.forEach((g) => g.translate(b.x, 0, b.z));
+              bExtra = {
+                geometry: mergeNormalized(gRaise),
+                colorSlot: aSlot,
+                role: 'cap',
+                capGroup: cg,
+              };
+            }
+          }
+        }
+      }
+
+      if (bCuts.length > 0) {
+        btnGeo = csgSubtract(btnGeo, bCuts);
+      }
+      parts.push({
+        geometry: btnGeo,
+        colorSlot: cfg.capColorSlot ?? 3,
+        role: 'cap',
+        capGroup: cg,
+      });
+      if (bExtra) parts.push(bExtra);
+    }
+  } else if (style !== 'none') {
     const capGeos = [];
     capGeos.push(makeCylinder(flangeR, flangeR, flangeH, 36, 0, flangeBaseY, 0));
 
@@ -1155,16 +1267,16 @@ export function buildSwitchMount(cfg, tokens = {}) {
   }
 
   if (type === 'slide_panel_15' || type === 'slide_panel_19') {
-    // 2-Hole Metal-Plate Panel-Mount Slide Switch (FDM-calibrated press-fit clearances):
-    //   - SS-12F15: 10.6×6.0 mm switch body (+0.55 mm FDM -> 11.15×6.55 mm through-cutout), 15.0 mm M2 hole pitch
-    //   - 23 mm (G128 / SS-22F25): 14.0×7.0 mm switch body (+0.55 mm FDM -> 14.55×7.55 mm), 19.0 mm M2 hole pitch
+    // 2-Hole Metal-Plate Panel-Mount Slide Switch (smooth-sided body -> tight +0.15 mm FDM fit):
+    //   - SS-12F15: 10.6×5.9 mm switch body -> 10.75×6.05 mm through-cutout, 15.0 mm M2 hole pitch
+    //   - 23 mm (G128 / SS-22F25): 14.0×7.0 mm switch body -> 14.15×7.15 mm, 19.0 mm M2 hole pitch
     const is19 = type === 'slide_panel_19';
-    const holePitch = is19 ? 19.0 : 15.0;
-    const screwR = 1.1; // M2 screw hole (Ø2.2 mm — leaves solid ~0.83 mm bridge next to the body cutout)
-    const bodyW = is19 ? 14.55 : 11.15; // 10.6 + 0.55 mm FDM press-fit clearance
-    const bodyD = is19 ? 7.55 : 6.55;   // 6.0 + 0.55 mm FDM press-fit clearance
-    const outerW = is19 ? 28.4 : 24.4;
-    const outerD = is19 ? 12.8 : 11.6;
+    const holePitch = is19 ? 19.0 : 14.75; // Caliper-verified: 17.5 mm outer / 12.0 mm inner -> exact 14.75 mm pitch
+    const screwR = 1.1; // M2 screw hole (Ø2.2 mm — centered in Ø2.75 mm metal ears, 0.9 mm solid bridge)
+    const bodyW = is19 ? 14.15 : 10.75; // 10.6 + 0.15 mm snug fit (smooth sides, pins only on bottom)
+    const bodyD = is19 ? 7.15 : 6.05;   // 5.9 + 0.15 mm snug fit
+    const outerW = is19 ? 25.6 : 21.6;
+    const outerD = is19 ? 10.8 : 9.6;
     const frameW = isFlush ? outerW - 2.2 : outerW;
     const frameD = isFlush ? outerD - 2.2 : outerD;
     const lipT = Math.max(2.0, skirtDepth);

@@ -3,7 +3,7 @@ import JSZip from 'jszip';
 import { csgUnion, isManifoldActive } from './csg-engine.js';
 import { mergeNormalized, normalizeGeometry } from './geometry-utils.js';
 import { buildPrintPlateItems } from './print-layout.js';
-import { state } from './state.js';
+import { getComponentDef, state } from './state.js';
 
 /**
  * Direct, spec-compliant Binary STL encoder.
@@ -139,8 +139,207 @@ export function exportBinarySTL(sceneManager, filename = 'casey-print-plate.stl'
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 /**
+ * Generate a clean, human-readable Markdown Bill of Materials & Hardware Reference (`PARTS_REFERENCE.md`)
+ * listing all off-the-shelf electronic/mechanical parts, fasteners, enclosure specs, and exported STL files.
+ */
+function generatePartsReferenceMarkdown(zipFilename, items, stateInstances) {
+  const projectName = String(zipFilename || 'casey-project').replace(/\.zip$/i, '');
+  const h = state.host || {};
+  const activeInsts = (stateInstances || []).filter((i) => i.target !== 'unused');
+  const bom = new Map();
+
+  const addBom = (category, part, spec, qty = 1) => {
+    const key = `${category}|${part}|${spec}`;
+    if (!bom.has(key)) bom.set(key, { category, part, spec, qty: 0 });
+    bom.get(key).qty += qty;
+  };
+
+  // 1. Enclosure closure hardware (magnets or screws)
+  if (h.boxMode && h.showBottomPlate !== false) {
+    const conn = h.connectorType || 'magnets';
+    if (conn === 'magnets') {
+      const m = (h.magnetPreset || '6x3').replace('x', '×');
+      addBom('Fasteners', `Neodymium Magnet (${m} mm)`, 'Enclosure corner closure (4× Top Shell + 4× Bottom Part)', 8);
+    } else if (conn === 'screws') {
+      const sLbl = { m2: 'M2', m2_5: 'M2.5', m3: 'M3', m4: 'M4' }[h.screwPreset || 'm3'] || 'M3';
+      const entrySide = (h.wallsOn || 'bottom') === 'bottom' && h.shape !== 'sphere' ? 'Top Deckel' : 'Bottom Plate';
+      addBom('Fasteners', `${sLbl} Machine / Self-Tapping Screw`, `Enclosure corner closure (enters from ${entrySide})`, 4);
+    }
+  }
+
+  // 2. Placed electronic & mechanical components
+  const mcuNames = {
+    pro_micro: { name: 'Arduino Pro Micro / Nice!Nano', spec: '18×33 mm PCB, USB-C / Micro-USB', screw: null },
+    xiao: { name: 'Seeed Studio XIAO', spec: '18×21 mm PCB, USB-C', screw: null },
+    esp32_c3_mini: { name: 'ESP32-C3 SuperMini', spec: '18×22.5 mm PCB, USB-C', screw: null },
+    pico: { name: 'Raspberry Pi Pico / W', spec: '21×51 mm PCB, Micro-USB', screw: 'M2' },
+    nano: { name: 'Arduino / ELEGOO Nano', spec: '18×45 mm PCB', screw: 'M1.6 / M2' },
+    esp32: { name: 'ESP32 DevKit V1 (30-Pin)', spec: '28.5×51 mm PCB', screw: 'M2.5' },
+    esp32_s3: { name: 'ESP32-S3-DevKitC-1', spec: '25.4×63 mm PCB, Dual USB-C', screw: 'M2.5' },
+    uno_r3: { name: 'Arduino / ELEGOO Uno R3', spec: '53×69 mm PCB, USB-B', screw: 'M3' },
+  };
+  const tftNames = {
+    ili9341_28: { name: '2.8" ILI9341 TFT Touch Display (MSP2807)', spec: '50×86 mm PCB, SPI', screw: 'M3' },
+    ili9341_24: { name: '2.4" ILI9341 TFT Display', spec: '42.7×77 mm PCB, SPI', screw: 'M3' },
+    st7735_18: { name: '1.8" ST7735 TFT Display', spec: '35×56 mm PCB, SPI', screw: 'M3' },
+    gc9a01_128: { name: '1.28" Round IPS Display (GC9A01)', spec: 'Ø36 mm round module, SPI', screw: 'M2' },
+    lcd_1602: { name: '16×2 Character LCD (HD44780)', spec: '80×36 mm PCB, I2C / Parallel', screw: 'M3' },
+  };
+  const btnNames = {
+    tac_6x6: ['6×6 mm Tactile Push Button', 'PCB-mount 4-pin tactile switch'],
+    tac_12x12: ['12×12 mm Tactile Push Button', 'PCB-mount 4-pin tactile switch'],
+    panel_12: ['Ø12 mm Panel-Mount Push Button (PBS-33B)', 'Threaded Ø12 mm panel mount'],
+    panel_16: ['Ø16 mm Panel-Mount Push Button', 'Threaded Ø16 mm metal/LED panel mount'],
+    arcade_24: ['Ø24 mm Arcade Push Button (Sanwa OBSF-24)', 'Snap-in Ø24 mm arcade button'],
+    arcade_30: ['Ø30 mm Arcade Push Button (Sanwa OBSF-30)', 'Snap-in Ø30 mm arcade button'],
+  };
+  const swNames = {
+    toggle_6mm: { name: 'Mini Toggle Switch (MTS-102)', spec: 'Ø6 mm threaded M6 bushing, SPDT', screws: 0 },
+    slide_mini: { name: 'Mini Slide Switch (SS12D00)', spec: '3-pin PCB-mount slide switch', screws: 0 },
+    slide_panel_15: { name: 'Panel-Mount Slide Switch (SS-12F15)', spec: '10.6×5.9 mm body, 14.75 mm M2 hole pitch', screws: 2 },
+    slide_panel_19: { name: 'Panel-Mount Slide Switch (23 mm / G128)', spec: '14.0×7.0 mm body, 19.0 mm M2 hole pitch', screws: 2 },
+    rocker_kcd1: { name: 'Mini Rocker Switch (KCD1)', spec: '19.2×13.0 mm snap-in cutout', screws: 0 },
+  };
+  const potiNames = {
+    wh148_16: 'WH148 16 mm Rotary Potentiometer (M7 bushing, 6 mm shaft)',
+    rv09_9: 'Alpha RV09 9 mm Vertical Potentiometer (6 mm shaft)',
+    alpha_24: 'Alpha 24 mm Guitar / Synth Potentiometer (3/8" bushing, 6 mm shaft)',
+  };
+  const camNames = {
+    esp32_cam: { name: 'ESP32-CAM Module (OV2640)', spec: '27×40.5 mm PCB + OV2640 lens', screw: null },
+    pi_cam_v2: { name: 'Raspberry Pi Camera Module v2 / v3', spec: '25×24 mm PCB, CSI ribbon', screw: 'M2' },
+    ov7670: { name: 'OV7670 Camera Breakout Module', spec: '35×35 mm PCB', screw: 'M3' },
+  };
+  const usbNames = {
+    usb_c: 'USB-C Connector / Cable Opening',
+    micro: 'Micro-USB Connector / Cable Opening',
+    usb_a: 'USB-A Connector / Cable Opening',
+    usb_b: 'USB-B Connector / Cable Opening',
+  };
+
+  for (const inst of activeInsts) {
+    const id = inst.componentId;
+    const v = inst.config?.variants || {};
+    const p = inst.config?.params || {};
+
+    if (id === 'mx_key') {
+      const u = p.keyUnitsX ?? 1;
+      addBom('Inputs', 'Cherry MX / Gateron / Kailh Switch', `14×14 mm snap-in socket (${u}U keycap)`, 1);
+    } else if (id === 'rotary_encoder') {
+      addBom('Inputs', 'EC11 Rotary Encoder', 'M7 bushing, 6 mm D-shaft (with push switch)', 1);
+    } else if (id === 'rotary_poti') {
+      const m = v.potiModel ?? 'wh148_16';
+      addBom('Inputs', potiNames[m] || potiNames.wh148_16, 'Linear / Log rotary potentiometer', 1);
+    } else if (id === 'tactile_button') {
+      const [name, spec] = btnNames[v.buttonSize ?? 'tac_12x12'] || btnNames.tac_12x12;
+      addBom('Inputs', name, spec, 1);
+    } else if (id === 'switch_mount') {
+      const sw = swNames[v.switchType ?? 'toggle_6mm'] || swNames.toggle_6mm;
+      addBom('Inputs', sw.name, sw.spec, 1);
+      if (sw.screws > 0) addBom('Fasteners', 'M2 Screw (Panel Slide Switch)', 'Mounts 2-hole metal flange', sw.screws);
+    } else if (id === 'gamepad_dpad') {
+      const swH = v.switchHeight ?? '5.0';
+      const styleLbl = v.dpadStyle === 'buttons_4' ? '4-Button ABXY Cluster' : 'Gamepad D-Pad';
+      addBom('Inputs', `6×6×${swH} mm Tactile Push Button`, `4 per ${styleLbl}`, 4);
+      if (v.headerFit === 'screws') {
+        addBom('Fasteners', 'M2 Screw (Gamepad Header Bezel)', '4 per screw-mount D-Pad / ABXY cover', 4);
+      }
+    } else if (id === 'potentiometer') {
+      addBom('Inputs', `Linear Slide Potentiometer (${p.travelMm ?? 45} mm travel)`, 'Standard fader / slide pot', 1);
+    } else if (id === 'oled_096') {
+      addBom('Output', '0.96" I2C OLED Display (SSD1306)', '128×64 px, 4-pin I2C', 1);
+      addBom('Fasteners', 'M2 Screw (0.96" OLED)', '4 corner mounting holes', 4);
+    } else if (id === 'tft_display') {
+      const d = tftNames[v.model ?? 'ili9341_28'] || tftNames.ili9341_28;
+      addBom('Output', d.name, d.spec, 1);
+      if (d.screw) addBom('Fasteners', `${d.screw} Screw (Display Mount)`, '4 corner mounting holes', 4);
+    } else if (id === 'led_bezel') {
+      addBom('Output', `${(p.ledDia ?? 5.2).toFixed(1)} mm Through-Hole LED`, 'Standard radial LED', 1);
+    } else if (id === 'mcu_mount') {
+      const m = mcuNames[v.board ?? 'pro_micro'] || mcuNames.pro_micro;
+      addBom('Electronics', m.name, m.spec, 1);
+      if (m.screw && (v.mountingHoles ?? true)) {
+        addBom('Fasteners', `${m.screw} Screw (${m.name})`, '4 PCB standoff bosses', 4);
+      }
+    } else if (id === 'perfboard') {
+      const shape = v.shape === 'round' ? `Round Ø${p.widthCm ?? 3} cm` : `${p.widthCm ?? 3}×${p.heightCm ?? 2} cm`;
+      addBom('Electronics', `Perfboard / Solder Matrix (${p.pitchMm ?? 2.54} mm pitch)`, shape, 1);
+    } else if (id === 'camera_module') {
+      const c = camNames[v.model ?? 'esp32_cam'] || camNames.esp32_cam;
+      addBom('Sensors', c.name, c.spec, 1);
+      if (c.screw) addBom('Fasteners', `${c.screw} Screw (${c.name})`, '4 PCB mounting bosses', 4);
+    } else if (id === 'ultrasonic_hcsr04') {
+      addBom('Sensors', 'HC-SR04 Ultrasonic Distance Sensor', 'Dual Ø16 mm transducers, 26 mm pitch', 1);
+    } else if (id === 'ir_sensor') {
+      addBom('Sensors', 'IR Receiver / Obstacle Sensor Module', 'Infrared diode / photodiode window', 1);
+    } else if (id === 'usb_port') {
+      const std = v.standard ?? 'usb_c';
+      addBom('Connectors', usbNames[std] || usbNames.usb_c, v.cableBootClearance !== false ? 'Cable-boot clearance' : 'Tight connector fit', 1);
+    } else if (id === 'magnet_pocket') {
+      const m = (v.preset || '6x3').replace('x', '×');
+      addBom('Fasteners', `Neodymium Magnet (${m} mm)`, 'Manual magnet pocket', 1);
+    } else if (id === 'screw_standoff') {
+      addBom('Fasteners', `M${p.screwDia ?? 3} Mounting Screw`, `Standoff height ${p.height ?? 6} mm`, 1);
+    } else if (id === 'angled_wedge') {
+      const base = v.baseHardware || 'none';
+      if (base === 'magnets') addBom('Fasteners', 'Neodymium Magnet (6×3 mm)', 'Tenting Wedge base pockets', 4);
+      if (base === 'rubber_feet') addBom('Fasteners', 'Ø8×2 mm Silicone Bumper Foot', 'Tenting Wedge underside pockets', 4);
+    } else if (!['icon_decal', 'blank_tile', 'cable_clip', 'cable_grommet'].includes(id)) {
+      const def = getComponentDef(id);
+      addBom('Other', def ? def.name : id, def?.description || '', 1);
+    }
+  }
+
+  const shapeLabels = { square: 'Square Box', circle: 'Circle Box', cube: 'Cube Host', sphere: 'Sphere Dome' };
+  const hostDimTxt =
+    h.shape === 'cube'
+      ? `${h.cols}×${h.rows}×${h.heightU ?? 3}U`
+      : h.shape === 'square'
+      ? `${h.cols}×${h.rows}U`
+      : `Ø${h.diameterU ?? 5}U`;
+
+  const lines = [
+    `# ${projectName} — Parts & Hardware Reference`,
+    '',
+    `> Generated by **Casey** on ${new Date().toISOString().slice(0, 10)}`,
+    '',
+    '## Enclosure Summary',
+    '',
+    `- **Host:** ${shapeLabels[h.shape] || h.shape} (${hostDimTxt})${h.boxMode ? ` · Box Mode (Depth ${h.depth} mm, Wall ${h.wall} mm, Fit Clearance ${h.lidClearance ?? 0.45} mm)` : ` · Flat Plate (${h.thickness} mm)`}`,
+    `- **Grid Unit:** \`1U = ${state.tokens.unitMm} mm\` · Padding \`${state.tokens.gapMm} mm\` · Margin \`${state.tokens.marginMm} mm\``,
+    `- **Filament Palette:** ${(state.filaments || []).map((f) => `S${f.slot} \`${f.color}\``).join(' · ')}`,
+    '',
+    '## Electronic & Hardware Bill of Materials (BOM)',
+    '',
+  ];
+
+  const bomList = Array.from(bom.values()).sort((a, b) => a.category.localeCompare(b.category) || a.part.localeCompare(b.part));
+  if (bomList.length === 0) {
+    lines.push('_No off-the-shelf electronic or fastener components placed in this design._');
+  } else {
+    lines.push('| Qty | Category | Component | Notes / Spec |');
+    lines.push('| ---: | :--- | :--- | :--- |');
+    for (const row of bomList) {
+      lines.push(`| **${row.qty}×** | ${row.category} | ${row.part} | ${row.spec} |`);
+    }
+  }
+
+  lines.push('', '## Included 3D-Printable `.STL` Files', '');
+  lines.push('| File | Part | Dimensions (W × D × H mm) |');
+  lines.push('| :--- | :--- | :--- |');
+  for (const item of items) {
+    const [w, ht, d] = item.size || [0, 0, 0];
+    lines.push(`| \`${item.slug}.stl\` | ${item.name} | ${w.toFixed(1)} × ${d.toFixed(1)} × ${ht.toFixed(1)} mm |`);
+  }
+  lines.push('', '_All `.stl` files are oriented Z-up and flat at `Z = 0` for direct import into Bambu Studio, OrcaSlicer, or PrusaSlicer._', '');
+
+  return lines.join('\n');
+}
+
+/**
  * Export all printable parts separately collected into a single .ZIP archive:
- *  - Root of ZIP: every independent printable body (deckel.stl, bottom-part.stl, cap-1-mx-key.stl, ...)
+ *  - Root of ZIP: every independent printable body (top-shell.stl, bottom-part.stl, cap-1-mx-key.stl, ...)
+ *    plus PARTS_REFERENCE.md (auto-generated electronic/hardware Bill of Materials!)
  *  - separate-elements/: every individual placed element exported standalone & flat at Z = 0
  */
 export async function exportSeparateSTLsZip(
@@ -233,6 +432,9 @@ export async function exportSeparateSTLsZip(
     }
     completedSteps++;
   }
+
+  // 3. Include auto-generated Electronic & Hardware Bill of Materials (PARTS_REFERENCE.md)
+  zip.file('PARTS_REFERENCE.md', generatePartsReferenceMarkdown(filename, items, stateInstances));
 
   report(74, 'Compressing .ZIP archive…', `Packaging ${filename}`);
   await nextFrame();

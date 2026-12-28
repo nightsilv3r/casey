@@ -636,13 +636,8 @@ async function init() {
     await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
   }
 
-  // Resume the most recently saved project if available; otherwise generate a randomized showcase pad!
-  const savedOnBoot = readSavedProjects();
-  if (savedOnBoot.length > 0 && savedOnBoot[0]?.host) {
-    applyProjectSnapshot(savedOnBoot[0]);
-  } else {
-    generateRandomPad(ui, true);
-  }
+  // Generate a fresh randomized, coherent hardware pad on load from library/startup.json
+  generateRandomPad(ui, true);
   preview.updatePreview();
   pushHistoryNow();
   scene.frameSceneTopDown();

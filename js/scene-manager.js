@@ -1101,6 +1101,7 @@ export class SceneManager {
       const helper = createHostGridHelper(state.host, state.tokens, {
         includeSides: !wallsOnBottom,
         bottomY: topBottomY,
+        showMmLabels: state.showGridMm,
       });
       this.gridOverlayGroup.add(helper);
     }
@@ -1119,6 +1120,7 @@ export class SceneManager {
           includeSides: wallsOnBottom,
           sideRange: [0, Math.max(2, tubH - 2.4)],
           bottomY: -2.4,
+          showMmLabels: state.showGridMm,
         });
         bottomGrid.position.set(
           this.bottomPlateOffset.x,

@@ -72,6 +72,7 @@ export const state = {
   selectedInstanceId: null,
   placingMode: false,
   showGrid: true,
+  showGridMm: false,
   renderMode: 'simple', // 'wireframe' | 'simple' | 'studio'
   hideCaps: false, // Global toggle in Scene Parts to disable & exclude all caps/knobs/diffusers
 

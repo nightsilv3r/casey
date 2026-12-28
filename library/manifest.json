@@ -42,6 +42,7 @@
       "id": "mx_key",
       "category": "inputs",
       "name": "Mechanical Key MX",
+      "printTested": true,
       "description": "Snap-in 14×14 mm Cherry MX socket with exact 1.5 mm retention lip + 15.6 mm underside clip relief.",
       "footprint": [
         1,
@@ -580,6 +581,10 @@
               "label": "8-Way Disc"
             },
             {
+              "value": "buttons_4",
+              "label": "4 Buttons (ABXY)"
+            },
+            {
               "value": "none",
               "label": "None"
             }
@@ -664,9 +669,10 @@
           "type": "select",
           "default": "dimple",
           "showWhen": {
-            "dpadStyle": {
-              "not": "none"
-            }
+            "dpadStyle": [
+              "cross",
+              "disc"
+            ]
           },
           "options": [
             {
@@ -1159,6 +1165,7 @@
       "id": "mcu_mount",
       "category": "electronics",
       "name": "MCU Tray",
+      "printTested": true,
       "description": "Snap-fit cradle with datasheet-accurate USB wall alignment & automatic case wall USB cutout.",
       "footprint": [
         1.5,

@@ -116,6 +116,7 @@ export class UIManager {
       hostActiveLabel: document.getElementById('host-active-label'),
       renderModeSelector: document.getElementById('render-mode-selector'),
       btnToggleGrid: document.getElementById('btn-toggle-grid'),
+      btnToggleGridMm: document.getElementById('btn-toggle-grid-mm'),
       placementBanner: document.getElementById('placement-banner'),
       placementName: document.getElementById('placement-name'),
       btnCancelPlace: document.getElementById('btn-cancel-place'),
@@ -326,6 +327,15 @@ export class UIManager {
       return c.category === this.activeCategory;
     });
 
+    const testedStickerHtml = (size = 'sm') => `
+      <span class="tested-sticker tested-sticker-${size}" title="Physically 3D-printed & fit-tested">
+        <svg viewBox="0 0 44 44" aria-hidden="true">
+          <polygon points="22,1 26.2,6.6 32.5,3.8 33.4,10.7 40.2,11.5 37.4,17.8 43,22 37.4,26.2 40.2,32.5 33.4,33.4 32.5,40.2 26.2,37.4 22,43 17.8,37.4 11.5,40.2 10.7,33.4 3.8,32.5 6.6,26.2 1,22 6.6,17.8 3.8,11.5 10.7,10.7 11.5,3.8 17.8,6.6" fill="currentColor"/>
+        </svg>
+        <span class="tested-sticker-text">TESTED</span>
+      </span>
+    `;
+
     for (const comp of filteredComps) {
       shownCount++;
       const card = document.createElement('button');
@@ -337,7 +347,7 @@ export class UIManager {
           <span class="comp-icon-badge"><span class="ms">${iconName}</span></span>
           <span class="comp-card-meta">${comp.footprint[0]}×${comp.footprint[1]}U</span>
         </div>
-        <div class="comp-card-name">${comp.name}</div>
+        <div class="comp-card-name">${comp.name}${comp.printTested ? testedStickerHtml('sm') : ''}</div>
       `;
       card.addEventListener('click', () => {
         state.draftHost = null;
@@ -433,7 +443,11 @@ export class UIManager {
     const def = getComponentDef(state.activeComponentId);
     if (!def) return;
 
-    this.el.configTitle.textContent = def.name;
+    if (def.printTested) {
+      this.el.configTitle.innerHTML = `${def.name} <span class="tested-sticker tested-sticker-md" title="Physically 3D-printed & fit-tested"><svg viewBox="0 0 44 44" aria-hidden="true"><polygon points="22,1 26.2,6.6 32.5,3.8 33.4,10.7 40.2,11.5 37.4,17.8 43,22 37.4,26.2 40.2,32.5 33.4,33.4 32.5,40.2 26.2,37.4 22,43 17.8,37.4 11.5,40.2 10.7,33.4 3.8,32.5 6.6,26.2 1,22 6.6,17.8 3.8,11.5 10.7,10.7 11.5,3.8 17.8,6.6" fill="currentColor"/></svg><span class="tested-sticker-text">TESTED</span></span>`;
+    } else {
+      this.el.configTitle.textContent = def.name;
+    }
     this.el.configDesc.textContent = def.description;
 
     // Helper: evaluate optional manifest `showWhen` contextual visibility rules
@@ -460,7 +474,8 @@ export class UIManager {
     const hasCapIcon =
       (def.id === 'mx_key' && (state.config.variants.keycap ?? 'dsa') !== 'none') ||
       (def.id === 'rotary_encoder' && (state.config.variants.knob ?? 'knurled') !== 'none') ||
-      (def.id === 'gamepad_dpad' && (state.config.variants.dpadStyle ?? 'cross') !== 'none');
+      (def.id === 'gamepad_dpad' &&
+        ['cross', 'disc'].includes(state.config.variants.dpadStyle ?? 'cross'));
     this.el.variantsSection.classList.toggle(
       'hidden',
       visibleVariants.length === 0 && !hasCapIcon && def.id !== 'icon_decal'
@@ -2170,8 +2185,19 @@ return { host, tokens };`;
     this.el.btnToggleGrid.addEventListener('click', () => {
       state.showGrid = !state.showGrid;
       this.el.btnToggleGrid.classList.toggle('active', state.showGrid);
+      if (this.el.btnToggleGridMm) {
+        this.el.btnToggleGridMm.classList.toggle('active', state.showGrid && state.showGridMm);
+      }
       emit('grid-changed');
     });
+
+    if (this.el.btnToggleGridMm) {
+      this.el.btnToggleGridMm.addEventListener('click', () => {
+        state.showGridMm = !state.showGridMm;
+        this.el.btnToggleGridMm.classList.toggle('active', state.showGrid && state.showGridMm);
+        emit('grid-changed');
+      });
+    }
 
     if (this.el.toggleHideCaps) {
       this.el.toggleHideCaps.addEventListener('change', () => {
