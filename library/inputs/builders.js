@@ -1156,22 +1156,20 @@ export function buildSwitchMount(cfg, tokens = {}) {
 
   if (type === 'slide_panel_15' || type === 'slide_panel_19') {
     // 2-Hole Metal-Plate Panel-Mount Slide Switch (FDM-calibrated press-fit clearances):
-    //   - SS-12F15 (caliper-verified 10.7×6.0×5.8 mm body, 14.7 mm M2 hole pitch, +0.55 mm FDM pocket clearance)
-    //   - 23 mm (G128 / SS-22F25): 23.0×7.0 mm metal flange, 19.0 mm M2 hole pitch
+    //   - SS-12F15: 10.6×6.0 mm switch body (+0.55 mm FDM -> 11.15×6.55 mm through-cutout), 15.0 mm M2 hole pitch
+    //   - 23 mm (G128 / SS-22F25): 14.0×7.0 mm switch body (+0.55 mm FDM -> 14.55×7.55 mm), 19.0 mm M2 hole pitch
     const is19 = type === 'slide_panel_19';
-    const holePitch = is19 ? 19.0 : 14.7;
-    const screwR = 1.2; // M2 through-hole (Ø2.4 mm FDM clearance for zero-sanding fit)
-    const slotW = is19 ? 9.8 : 8.2;
-    const slotD = is19 ? 4.6 : 4.2;
-    const plateW = is19 ? 24.0 : 20.4;
-    const plateD = is19 ? 7.75 : 6.55; // 6.0 + 0.55 mm FDM clearance matching Push Buttons
+    const holePitch = is19 ? 19.0 : 15.0;
+    const screwR = 1.1; // M2 screw hole (Ø2.2 mm — leaves solid ~0.83 mm bridge next to the body cutout)
+    const bodyW = is19 ? 14.55 : 11.15; // 10.6 + 0.55 mm FDM press-fit clearance
+    const bodyD = is19 ? 7.55 : 6.55;   // 6.0 + 0.55 mm FDM press-fit clearance
     const outerW = is19 ? 28.4 : 24.4;
     const outerD = is19 ? 12.8 : 11.6;
     const frameW = isFlush ? outerW - 2.2 : outerW;
     const frameD = isFlush ? outerD - 2.2 : outerD;
-    const lipT = 1.8;
+    const lipT = Math.max(2.0, skirtDepth);
 
-    let frame = makeRectFrame(frameW, frameD, slotW, slotD, lipT + bezelH, -lipT, 1.2);
+    let frame = makeRectFrame(frameW, frameD, bodyW, bodyD, lipT + bezelH, -lipT, 1.2);
     const screwCutters = [-holePitch / 2, holePitch / 2].map((sx) =>
       makeCylinder(screwR, screwR, lipT + bezelH + 2.0, 20, sx, -lipT - 1.0, 0)
     );
@@ -1183,14 +1181,14 @@ export function buildSwitchMount(cfg, tokens = {}) {
       role: 'core',
     });
 
-    // Actuator slot cutout through faceplate
+    // Switch body through-cutout (11.15×6.55 mm for 10.6×6.0 mm SS-12F15 body — press-fits cleanly!)
     parts.push({
-      geometry: makeBox(slotW, lipT + bezelH + 1.8, slotD, 0, -lipT - 0.1, 0),
+      geometry: makeBox(bodyW, cutDepth + bezelH + 2.0, bodyD, 0, -cutDepth, 0),
       isHostCutout: true,
       role: 'cutout',
     });
 
-    // 2× M2 screw through-holes (Schraubenlöcher) through faceplate + Host wall
+    // 2× M2 screw holes (Schraubenlöcher) at exact 15.0 mm / 19.0 mm pitch through full wall thickness
     for (const sx of [-holePitch / 2, holePitch / 2]) {
       parts.push({
         geometry: makeCylinder(screwR, screwR, cutDepth + bezelH + 2.0, 20, sx, -cutDepth, 0),
@@ -1198,13 +1196,6 @@ export function buildSwitchMount(cfg, tokens = {}) {
         role: 'cutout',
       });
     }
-
-    // Underside metal mounting plate + switch body pocket (seats flush against bottom of 1.8 mm lip)
-    parts.push({
-      geometry: makeBox(plateW, Math.max(2.0, cutDepth - lipT), plateD, 0, -cutDepth, 0),
-      isHostCutout: true,
-      role: 'cutout',
-    });
 
     if (isFlush) {
       parts.push({ geometry: makeRectGroove(outerW, outerD, 1.05, 0.6, 1.4), isHostCutout: true });
