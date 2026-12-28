@@ -15,12 +15,16 @@ No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **
 
 ## What's New in v1.2
 
-- **New `Switch` Component & Upgraded `Tenting Wedge`:** Added flush panel mounts for **Toggle 6 mm (`MTS-102`)**, **Slide PCB (`SS12D00`)**, **2-Hole Metal-Plate Slide Switches (`SS-12F15` 15 mm & `23 mm` 19 mm with M2 screw holes)**, and **KCD1 Snap-In Rockers**; upgraded **`Tenting Wedge`** with 4 ergonomic profiles (`Linear Ramp`, `Curved Wrist Rest`, `Sculpted Cradle`, `Lipped Stand`), underside silicone-feet/magnet pockets, and hollow-base weight reduction.
-- **Physical Print-Tested Fit Upgrades:**
-  - **MCU Tray M-Screw Bosses:** Datasheet-accurate self-tapping screw standoffs for **Raspberry Pi Pico (M2)**, **Arduino Nano (M1.6/M2)**, **ESP32 / ESP32-S3 (M2.5)**, and **Arduino Uno R3 (asymmetric M3)** with a toggleable `Screw Holes` switch.
-  - **External USB Port Cover & Magnetic Snap:** Placing a **`USB Port`** on the outside wall magnetically snaps to an internal MCU Tray's exact USB axis, cleanly covers/replaces the raw rectangular wall hole with a zero-z-fighting pocket bezel, and restores the auto-cutout if removed.
-  - **Zero-Sanding Push Buttons & Locking D-Pad Cover:** Calibrated all 6 **Push Button** sizes (`6.55 mm` / `12.55 mm` tactile, `Ø12.6` / `Ø16.6` / `Ø24.5` / `Ø30.5 mm` round) + **Gamepad D-Pad** cradles for FDM shrinkage, and added **8 micro crush-ribs + lead-in taper** to the flush Press-Fit D-Pad cover so it locks firmly without falling out.
-- **Design System Guidelines & Workbench UX:** Added [GUIDELINES.md](./GUIDELINES.md), standardized all 22 component Detail Sheets with auto M3 Segmented Buttons & contextual `showWhen` controls, added **3D preview thumbnails** to the **Load** modal, **Clear All** on the **`Not Used`** folder, Sphere Dome magnet boss fusion ribs & bulletproof Print Bed flattening, Studio/Wireframe grid visibility, and gizmo/occlusion-aware 3D selection.
+- **New `Switch` Component, `4 Buttons (ABXY)` Gamepad Mode & Upgraded `Tenting Wedge`:**
+  - Added flush panel mounts for **Toggle 6 mm (`MTS-102`)**, **Slide PCB (`SS12D00`)**, **Caliper-Verified 2-Hole Panel Slide Switches (`SS-12F15` 14.75 mm / `10.75 × 6.05 mm` & `23 mm` 19 mm)**, and **KCD1 Snap-In Rockers**.
+  - Upgraded **`Gamepad D-Pad`** with **`4 Buttons (ABXY)`** mode (4 separate captive buttons + 4-hole circular cover), **4-Way Arm Icons** (Up/Right/Down/Left radio selector), **Center Style & Icon**, separate **`Cover Filament`**, and **`Switch Height`** (`4.3 / 5.0 / 6.0 mm`).
+  - Upgraded **`Tenting Wedge`** with 4 ergonomic profiles (`Linear Ramp`, `Curved Wrist Rest`, `Sculpted Cradle`, `Lipped Stand`), underside silicone-feet/magnet pockets, and hollow-base weight reduction.
+- **Physical Print-Verified Fit & `VERIFIED` Starburst Seal:**
+  - Components physically 3D-printed and fit-verified (**Mechanical Key MX**, **MCU Tray**, **Switch**, **Gamepad D-Pad**) now display an Electabuzz Gold **`VERIFIED`** retro starburst badge in their Detail Sheet header, tracked in [PRINT_TESTS.md](./PRINT_TESTS.md).
+  - **MCU Tray:** Flush inside the box floor (zero underside protrusion), datasheet **M-screw bosses** (`Pico M2`, `Nano M1.6/M2`, `ESP32/S3 M2.5`, `Uno R3 M3`), direct **`USB Cutout`** (`Auto`, `USB-C`, `Micro-USB`, `USB-A`, `USB-B`), **`Cable Clearance`** (cable-boot vs. snug Arduino USB), and **`USB Height Offset`** slider.
+  - **External USB Port Cover & Auto Thin-Lid Host Screws:** External **`USB Port`** magnetically snaps to an internal MCU Tray's USB axis and cleanly replaces its raw hole with a zero-z-fighting pocket bezel; **Host `Screws` mode** automatically enters through the thinner lid side (Top Deckel or Bottom Plate) into blind self-tapping pillars.
+  - **Zero-Sanding Push Buttons & Locking D-Pad Cover:** Calibrated all 6 **Push Button** sizes for FDM shrinkage and added **8 micro crush-ribs + lead-in taper** to the Press-Fit D-Pad cover.
+- **Workbench, BOM Export & Guidelines:** Added automatic **`PARTS_REFERENCE.md`** Bill of Materials inside every **`Export Parts .ZIP`**, toggleable **`mm` Grid Ruler** (`1` & `1/2` steps on Top Shell, Bottom Part & Side Walls), **24U / 160 mm** dynamic auto-expanding M3 sliders, **Save / Load** top-down Deckel 3D thumbnails + **Rename** + **Export / Import `.JSON`**, **Clear All** on **`Not Used`**, [GUIDELINES.md](./GUIDELINES.md), Sphere Dome magnet ribs & bulletproof Print Bed flattening, and occlusion/gizmo-aware 3D selection.
 
 ## What's New in v1.1
 
@@ -104,6 +108,7 @@ To deploy on **GitHub Pages**, push this repository and enable Pages from the ro
 ├── styles.css                  # Flat Dark Material Design 3 theme & Casey palette
 ├── README.md
 ├── GUIDELINES.md               # Standardized M3 component UI & CAD guidelines
+├── PRINT_TESTS.md              # Physical 3D-print fit-test & calibration log
 ├── js/
 │   ├── main.js                 # App bootstrap, event bus, undo/redo, storage, randomizer
 │   ├── state.js                # Central reactive state store & footprint helper

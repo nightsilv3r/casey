@@ -493,6 +493,7 @@
       "id": "switch_mount",
       "category": "inputs",
       "name": "Switch",
+      "printTested": true,
       "description": "Flush panel mounts for 6 mm mini toggle switches (MTS-102), PCB & 2-hole metal-plate slide switches (SS12D00, SS-12F15 15 mm, 19 mm), and KCD1 snap-in rockers.",
       "footprint": [
         1,
@@ -554,6 +555,7 @@
       "id": "gamepad_dpad",
       "category": "inputs",
       "name": "Gamepad D-Pad",
+      "printTested": true,
       "description": "Flush Game Boy / NES style D-Pad cutout with 4× underside 6×6 mm tactile switch pockets, etched dish ring, and printable captive rocker cross.",
       "footprint": [
         2,

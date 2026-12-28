@@ -2741,11 +2741,13 @@ html, body {
   align-items: center;
   justify-content: center;
   vertical-align: middle;
-  color: var(--md-sys-color-primary); /* Electabuzz Gold starburst */
-  transform: rotate(-11deg);
+  width: 66px;
+  height: 30px;
+  color: var(--md-sys-color-primary); /* Electabuzz Gold retro starburst */
+  transform: rotate(-8deg);
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
   flex-shrink: 0;
-  margin-left: 5px;
+  margin-left: 8px;
   user-select: none;
 }
 
@@ -2758,29 +2760,11 @@ html, body {
 .tested-sticker-text {
   position: absolute;
   font-family: var(--font-ui);
+  font-size: 7.8px;
   font-weight: 900;
-  letter-spacing: -0.03em;
+  letter-spacing: 0.03em;
   color: #0e1111;
   line-height: 1;
-}
-
-.tested-sticker-sm {
-  width: 26px;
-  height: 26px;
-}
-
-.tested-sticker-sm .tested-sticker-text {
-  font-size: 5.4px;
-}
-
-.tested-sticker-md {
-  width: 34px;
-  height: 34px;
-  margin-left: 7px;
-}
-
-.tested-sticker-md .tested-sticker-text {
-  font-size: 7px;
 }
 
 .hidden {

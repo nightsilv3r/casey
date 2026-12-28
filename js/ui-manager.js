@@ -327,15 +327,6 @@ export class UIManager {
       return c.category === this.activeCategory;
     });
 
-    const testedStickerHtml = (size = 'sm') => `
-      <span class="tested-sticker tested-sticker-${size}" title="Physically 3D-printed & fit-tested">
-        <svg viewBox="0 0 44 44" aria-hidden="true">
-          <polygon points="22,1 26.2,6.6 32.5,3.8 33.4,10.7 40.2,11.5 37.4,17.8 43,22 37.4,26.2 40.2,32.5 33.4,33.4 32.5,40.2 26.2,37.4 22,43 17.8,37.4 11.5,40.2 10.7,33.4 3.8,32.5 6.6,26.2 1,22 6.6,17.8 3.8,11.5 10.7,10.7 11.5,3.8 17.8,6.6" fill="currentColor"/>
-        </svg>
-        <span class="tested-sticker-text">TESTED</span>
-      </span>
-    `;
-
     for (const comp of filteredComps) {
       shownCount++;
       const card = document.createElement('button');
@@ -347,7 +338,7 @@ export class UIManager {
           <span class="comp-icon-badge"><span class="ms">${iconName}</span></span>
           <span class="comp-card-meta">${comp.footprint[0]}×${comp.footprint[1]}U</span>
         </div>
-        <div class="comp-card-name">${comp.name}${comp.printTested ? testedStickerHtml('sm') : ''}</div>
+        <div class="comp-card-name">${comp.name}</div>
       `;
       card.addEventListener('click', () => {
         state.draftHost = null;
@@ -444,7 +435,7 @@ export class UIManager {
     if (!def) return;
 
     if (def.printTested) {
-      this.el.configTitle.innerHTML = `${def.name} <span class="tested-sticker tested-sticker-md" title="Physically 3D-printed & fit-tested"><svg viewBox="0 0 44 44" aria-hidden="true"><polygon points="22,1 26.2,6.6 32.5,3.8 33.4,10.7 40.2,11.5 37.4,17.8 43,22 37.4,26.2 40.2,32.5 33.4,33.4 32.5,40.2 26.2,37.4 22,43 17.8,37.4 11.5,40.2 10.7,33.4 3.8,32.5 6.6,26.2 1,22 6.6,17.8 3.8,11.5 10.7,10.7 11.5,3.8 17.8,6.6" fill="currentColor"/></svg><span class="tested-sticker-text">TESTED</span></span>`;
+      this.el.configTitle.innerHTML = `${def.name} <span class="tested-sticker" title="Physically 3D-printed & fit-verified"><svg viewBox="0 0 88 44" aria-hidden="true"><polygon points="44,1 51.5,6.8 61.5,3.0 64.5,9.8 75.5,8.2 74.2,15.5 85.2,17.2 79.0,22 85.2,26.8 74.2,28.5 75.5,35.8 64.5,34.2 61.5,41.0 51.5,37.2 44,43 36.5,37.2 26.5,41.0 23.5,34.2 12.5,35.8 13.8,28.5 2.8,26.8 9.0,22 2.8,17.2 13.8,15.5 12.5,8.2 23.5,9.8 26.5,3.0 36.5,6.8" fill="currentColor"/></svg><span class="tested-sticker-text">VERIFIED</span></span>`;
     } else {
       this.el.configTitle.textContent = def.name;
     }
