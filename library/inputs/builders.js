@@ -802,6 +802,69 @@ export function buildGamepadDpad(cfg, tokens = {}) {
       }
     }
 
+    const extraArmIconParts = [];
+    if (armMarkings === 'icons') {
+      const defaultArmIcons = {
+        up: { kind: 'material', value: 'keyboard_arrow_up', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+        right: { kind: 'material', value: 'keyboard_arrow_right', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+        down: { kind: 'material', value: 'keyboard_arrow_down', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+        left: { kind: 'material', value: 'keyboard_arrow_left', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+      };
+      const armIcons = cfg.variants?.armIcons || defaultArmIcons;
+      const armCoords = {
+        up: [0, -armMid],
+        right: [armMid, 0],
+        down: [0, armMid],
+        left: [-armMid, 0],
+      };
+      const armIconSize = Math.max(2.6, Math.min(armW * 0.64, (span / 2 - armW / 2) * 0.78));
+      for (const dir of ['up', 'right', 'down', 'left']) {
+        const spec = armIcons[dir] || defaultArmIcons[dir];
+        if (!spec) continue;
+        const aKind = spec.kind ?? 'none';
+        const aVal = spec.value ?? '';
+        if (
+          (aKind !== 'material' && aKind !== 'emoji' && aKind !== 'text') ||
+          String(aVal).trim().length === 0
+        ) {
+          continue;
+        }
+        const aStyle = spec.style ?? 'etch';
+        const aSlot = Number(spec.colorSlot ?? 1);
+        const aFont = spec.font || 'Roboto Flex';
+        const [ax, az] = armCoords[dir];
+
+        if (aStyle === 'etch') {
+          const gCuts = buildGlyphExtrusionGeometries(aKind, aVal, armIconSize, 1.9, capH - 0.75, aFont);
+          gCuts.forEach((g) => g.translate(ax, 0, az));
+          capCuts.push(...gCuts);
+
+          const inlays = buildGlyphExtrusionGeometries(aKind, aVal, armIconSize, 0.22, capH - 0.72, aFont);
+          if (inlays.length > 0) {
+            inlays.forEach((g) => g.translate(ax, 0, az));
+            extraArmIconParts.push({
+              geometry: mergeNormalized(inlays),
+              colorSlot: aSlot,
+              previewOnly: true,
+              role: 'cap',
+              capGroup: 'cross',
+            });
+          }
+        } else {
+          const gRaise = buildGlyphExtrusionGeometries(aKind, aVal, armIconSize, 1.05, capH - 0.25, aFont);
+          if (gRaise.length > 0) {
+            gRaise.forEach((g) => g.translate(ax, 0, az));
+            extraArmIconParts.push({
+              geometry: mergeNormalized(gRaise),
+              colorSlot: aSlot,
+              role: 'cap',
+              capGroup: 'cross',
+            });
+          }
+        }
+      }
+    }
+
     // Optional Center Icon / Emoji / Text (Etch or Extrude)
     const iconKind = cfg.variants?.capIconKind ?? 'none';
     const iconVal =
@@ -878,6 +941,9 @@ export function buildGamepadDpad(cfg, tokens = {}) {
     });
     if (extraIconPart) {
       parts.push(extraIconPart);
+    }
+    for (const p of extraArmIconParts) {
+      parts.push(p);
     }
   }
 
@@ -1089,18 +1155,18 @@ export function buildSwitchMount(cfg, tokens = {}) {
   }
 
   if (type === 'slide_panel_15' || type === 'slide_panel_19') {
-    // 2-Hole Metal-Plate Panel-Mount Slide Switch:
-    //   - SS-12F15: 19.6×5.6 mm metal flange, 15.0 mm M2 hole pitch, 7.6×3.8 mm actuator slot
-    //   - 23 mm (G128 / SS-22F25): 23.0×7.0 mm metal flange, 19.0 mm M2 hole pitch, 9.5×4.4 mm slot
+    // 2-Hole Metal-Plate Panel-Mount Slide Switch (FDM-calibrated press-fit clearances):
+    //   - SS-12F15 (caliper-verified 10.7×6.0×5.8 mm body, 14.7 mm M2 hole pitch, +0.55 mm FDM pocket clearance)
+    //   - 23 mm (G128 / SS-22F25): 23.0×7.0 mm metal flange, 19.0 mm M2 hole pitch
     const is19 = type === 'slide_panel_19';
-    const holePitch = is19 ? 19.0 : 15.0;
-    const screwR = 1.1; // M2 through-hole (Ø2.2 mm clearance)
-    const slotW = is19 ? 9.5 : 7.6;
-    const slotD = is19 ? 4.4 : 3.8;
-    const plateW = is19 ? 23.8 : 20.2;
-    const plateD = is19 ? 7.6 : 6.4;
+    const holePitch = is19 ? 19.0 : 14.7;
+    const screwR = 1.2; // M2 through-hole (Ø2.4 mm FDM clearance for zero-sanding fit)
+    const slotW = is19 ? 9.8 : 8.2;
+    const slotD = is19 ? 4.6 : 4.2;
+    const plateW = is19 ? 24.0 : 20.4;
+    const plateD = is19 ? 7.75 : 6.55; // 6.0 + 0.55 mm FDM clearance matching Push Buttons
     const outerW = is19 ? 28.4 : 24.4;
-    const outerD = is19 ? 12.6 : 11.4;
+    const outerD = is19 ? 12.8 : 11.6;
     const frameW = isFlush ? outerW - 2.2 : outerW;
     const frameD = isFlush ? outerD - 2.2 : outerD;
     const lipT = 1.8;

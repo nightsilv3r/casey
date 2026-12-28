@@ -359,6 +359,10 @@ export class UIManager {
     const field = document.createElement('div');
     field.className = 'm3-slider-field';
 
+    let curMin = Math.min(min, Number(value));
+    let curMax = Math.max(max, Number(value));
+    const hardFloor = min >= 0 ? 0 : -Infinity;
+
     const header = document.createElement('div');
     header.className = 'm3-slider-header';
     const lbl = document.createElement('label');
@@ -368,21 +372,20 @@ export class UIManager {
     num.type = 'number';
     num.className = 'm3-slider-num';
     num.value = value;
-    num.min = min;
-    num.max = max;
     num.step = step;
+    num.title = 'Type any value to adjust or expand the slider range';
 
     const slider = document.createElement('input');
     slider.type = 'range';
     slider.className = 'm3-slider';
-    slider.min = min;
-    slider.max = max;
+    slider.min = curMin;
+    slider.max = curMax;
     slider.step = step;
     slider.value = value;
 
     const syncTrack = (v) => {
-      const span = Math.max(1e-6, max - min);
-      const pct = Math.max(0, Math.min(100, ((v - min) / span) * 100));
+      const span = Math.max(1e-6, curMax - curMin);
+      const pct = Math.max(0, Math.min(100, ((v - curMin) / span) * 100));
       slider.style.setProperty('--slider-pct', `${pct}%`);
     };
     syncTrack(Number(value));
@@ -397,12 +400,19 @@ export class UIManager {
     });
 
     num.addEventListener('input', () => {
-      const v = parseFloat(num.value);
-      if (!Number.isNaN(v)) {
-        slider.value = Math.max(min, Math.min(max, v));
-        syncTrack(v);
-        onChange(v);
+      const raw = parseFloat(num.value);
+      if (Number.isNaN(raw)) return;
+      const v = Math.max(hardFloor, raw);
+      if (v > curMax) {
+        curMax = v;
+        slider.max = curMax;
+      } else if (v < curMin) {
+        curMin = v;
+        slider.min = curMin;
       }
+      slider.value = v;
+      syncTrack(v);
+      onChange(v);
     });
 
     header.append(lbl, num);
@@ -542,6 +552,13 @@ export class UIManager {
     }
 
     // Optional Cap / Knob / D-Pad Icon Etching or Extrusion Picker
+    if (
+      def.id === 'gamepad_dpad' &&
+      (state.config.variants.dpadStyle ?? 'cross') !== 'none' &&
+      state.config.variants.armMarkings === 'icons'
+    ) {
+      this._renderDpadArmIconPicker();
+    }
     if (hasCapIcon) {
       const iconLbl =
         def.id === 'rotary_encoder'
@@ -801,7 +818,80 @@ export class UIManager {
     this.el.variantsContainer.appendChild(wrap);
   }
 
-  _renderCapIconPicker(titleLabel = 'Cap Icon') {
+  _renderDpadArmIconPicker() {
+    const defaultArmIcons = {
+      up: { kind: 'material', value: 'keyboard_arrow_up', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+      right: { kind: 'material', value: 'keyboard_arrow_right', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+      down: { kind: 'material', value: 'keyboard_arrow_down', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+      left: { kind: 'material', value: 'keyboard_arrow_left', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+    };
+    if (!state.config.variants.armIcons || typeof state.config.variants.armIcons !== 'object') {
+      state.config.variants.armIcons = structuredClone(defaultArmIcons);
+    }
+    for (const dir of ['up', 'right', 'down', 'left']) {
+      if (!state.config.variants.armIcons[dir]) {
+        state.config.variants.armIcons[dir] = { ...defaultArmIcons[dir] };
+      }
+    }
+    if (!['up', 'right', 'down', 'left'].includes(this._activeDpadArm)) {
+      this._activeDpadArm = 'up';
+    }
+    const activeDir = this._activeDpadArm;
+
+    const dirSeg = document.createElement('div');
+    dirSeg.className = 'segmented';
+    dirSeg.setAttribute('role', 'radiogroup');
+    dirSeg.setAttribute('aria-label', 'Select D-Pad arm direction');
+    dirSeg.style.width = '100%';
+    dirSeg.style.display = 'grid';
+    dirSeg.style.gridTemplateColumns = 'repeat(4, 1fr)';
+
+    const dirs = [
+      { id: 'up', label: '↑ Up' },
+      { id: 'right', label: '→ Right' },
+      { id: 'down', label: '↓ Down' },
+      { id: 'left', label: '← Left' },
+    ];
+    for (const d of dirs) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(activeDir === d.id));
+      b.className = `seg-btn ${activeDir === d.id ? 'active' : ''}`;
+      b.textContent = d.label;
+      b.addEventListener('click', () => {
+        if (this._activeDpadArm === d.id) return;
+        this._activeDpadArm = d.id;
+        this.renderConfigurator();
+      });
+      dirSeg.appendChild(b);
+    }
+
+    this._renderCapIconPicker('Arm Icons', {
+      store: state.config.variants.armIcons[activeDir],
+      keys: {
+        kind: 'kind',
+        value: 'value',
+        style: 'style',
+        colorSlot: 'colorSlot',
+        font: 'font',
+      },
+      headerExtra: dirSeg,
+      defaultMaterial: defaultArmIcons[activeDir].value,
+    });
+  }
+
+  _renderCapIconPicker(titleLabel = 'Cap Icon', opts = {}) {
+    const store = opts.store || state.config.variants;
+    const keys = opts.keys || {
+      kind: 'capIconKind',
+      value: 'capIconValue',
+      style: 'capIconStyle',
+      colorSlot: 'capIconColorSlot',
+      font: 'capIconFont',
+    };
+    const defaultMat = opts.defaultMaterial || (titleLabel.includes('Knob') ? 'volume_up' : 'bolt');
+
     const MATERIAL_QUICK =
       state.glyphs?.material?.length > 0
         ? state.glyphs.material
@@ -811,8 +901,8 @@ export class UIManager {
         ? state.glyphs.emojis
         : [['⚡', 'bolt'], ['🎮', 'game'], ['🎵', 'music'], ['🔥', 'fire'], ['⭐', 'star']];
 
-    const kind = state.config.variants.capIconKind || 'none';
-    const style = state.config.variants.capIconStyle || 'etch';
+    const kind = store[keys.kind] || 'none';
+    const style = store[keys.style] || 'etch';
 
     const wrap = document.createElement('div');
     wrap.className = 'icon-picker-wrap';
@@ -822,6 +912,10 @@ export class UIManager {
     header.className = 'param-row';
     header.innerHTML = `<label>${titleLabel}</label>`;
     wrap.appendChild(header);
+
+    if (opts.headerExtra) {
+      wrap.appendChild(opts.headerExtra);
+    }
 
     const seg = document.createElement('div');
     seg.className = 'segmented';
@@ -839,14 +933,14 @@ export class UIManager {
       b.className = `seg-btn ${kind === opt.value ? 'active' : ''}`;
       b.textContent = opt.label;
       b.addEventListener('click', () => {
-        if ((state.config.variants.capIconKind || 'none') === opt.value) return;
-        state.config.variants.capIconKind = opt.value;
+        if ((store[keys.kind] || 'none') === opt.value) return;
+        store[keys.kind] = opt.value;
         if (opt.value === 'material') {
-          state.config.variants.capIconValue = titleLabel.includes('Knob') ? 'volume_up' : 'bolt';
+          store[keys.value] = defaultMat;
         } else if (opt.value === 'emoji') {
-          state.config.variants.capIconValue = '⚡';
+          store[keys.value] = '⚡';
         } else if (opt.value === 'text') {
-          state.config.variants.capIconValue = 'Text';
+          store[keys.value] = 'Text';
         }
         this.renderConfigurator();
         emit('config-changed');
@@ -871,8 +965,8 @@ export class UIManager {
         b.className = `seg-btn ${style === opt.value ? 'active' : ''}`;
         b.textContent = opt.label;
         b.addEventListener('click', () => {
-          if ((state.config.variants.capIconStyle || 'etch') === opt.value) return;
-          state.config.variants.capIconStyle = opt.value;
+          if ((store[keys.style] || 'etch') === opt.value) return;
+          store[keys.style] = opt.value;
           this.renderConfigurator();
           emit('config-changed');
         });
@@ -887,7 +981,7 @@ export class UIManager {
       colorLbl.textContent = 'Icon Color';
       const swatches = document.createElement('div');
       swatches.className = 'color-slot-picker';
-      const activeIconSlot = Number(state.config.variants.capIconColorSlot ?? 1);
+      const activeIconSlot = Number(store[keys.colorSlot] ?? 1);
       for (const f of state.filaments) {
         const sw = document.createElement('button');
         sw.type = 'button';
@@ -895,7 +989,7 @@ export class UIManager {
         sw.style.background = f.color;
         sw.title = `Slot ${f.slot}: ${f.name}`;
         sw.addEventListener('click', () => {
-          state.config.variants.capIconColorSlot = f.slot;
+          store[keys.colorSlot] = f.slot;
           swatches.querySelectorAll('.color-dot').forEach((n) => n.classList.remove('active'));
           sw.classList.add('active');
           emit('config-changed');
@@ -916,10 +1010,10 @@ export class UIManager {
           ? 'Search 200+ Emojis (e.g. cat, fire) or paste...'
           : 'Type custom text...';
       if (kind === 'text') {
-        if (state.config.variants.capIconValue === undefined) {
-          state.config.variants.capIconValue = 'Text';
+        if (store[keys.value] === undefined) {
+          store[keys.value] = 'Text';
         }
-        searchInput.value = state.config.variants.capIconValue;
+        searchInput.value = store[keys.value];
       }
       searchRow.appendChild(searchInput);
       const clearCapSearch = document.createElement('button');
@@ -942,14 +1036,14 @@ export class UIManager {
       let capTextPreviewEl = null;
       const updateCapTextPreview = () => {
         if (!capTextPreviewEl) return;
-        const font = state.config.variants.capIconFont || 'Roboto Flex';
-        const val = state.config.variants.capIconValue ?? 'Text';
+        const font = store[keys.font] || 'Roboto Flex';
+        const val = store[keys.value] ?? 'Text';
         capTextPreviewEl.style.fontFamily = `"${font}", sans-serif`;
         capTextPreviewEl.textContent = val.trim().length > 0 ? val : 'Text';
         capTextPreviewEl.classList.toggle('empty', val.trim().length === 0);
       };
 
-      // Font selector dropdown + live font preview when Text mode is active on Keycaps / Knobs
+      // Font selector dropdown + live font preview when Text mode is active
       if (kind === 'text') {
         const fontRow = document.createElement('div');
         fontRow.className = 'param-row';
@@ -964,7 +1058,7 @@ export class UIManager {
           { value: 'Press Start 2P', label: 'Press Start 2P (Pixel)' },
           { value: 'Playfair Display', label: 'Playfair Display (Serif)' },
         ];
-        const activeFont = state.config.variants.capIconFont || 'Roboto Flex';
+        const activeFont = store[keys.font] || 'Roboto Flex';
         for (const f of fonts) {
           const o = document.createElement('option');
           o.value = f.value;
@@ -973,7 +1067,7 @@ export class UIManager {
           fontSel.appendChild(o);
         }
         fontSel.addEventListener('change', async () => {
-          state.config.variants.capIconFont = fontSel.value;
+          store[keys.font] = fontSel.value;
           if (document.fonts && document.fonts.load) {
             await document.fonts.load(`800 58px "${fontSel.value}"`).catch(() => {});
           }
@@ -1003,8 +1097,8 @@ export class UIManager {
         grid.innerHTML = '';
         const query = q.trim().toLowerCase();
         const activeVal =
-          state.config.variants.capIconValue ||
-          (kind === 'text' ? 'ESC' : kind === 'emoji' ? '⚡' : 'bolt');
+          store[keys.value] ||
+          (kind === 'text' ? 'Text' : kind === 'emoji' ? '⚡' : defaultMat);
         if (kind === 'material') {
           const matches = query ? MATERIAL_QUICK.filter((n) => n.includes(query)) : MATERIAL_QUICK;
           const list = query && !matches.includes(query) ? [query, ...matches] : matches;
@@ -1015,7 +1109,7 @@ export class UIManager {
             btn.title = name;
             btn.innerHTML = `<span class="ms">${name}</span>`;
             btn.addEventListener('click', () => {
-              state.config.variants.capIconValue = name;
+              store[keys.value] = name;
               renderGrid(searchInput.value);
               emit('config-changed');
             });
@@ -1037,7 +1131,7 @@ export class UIManager {
             btn.title = `${em} ${kw}`;
             btn.textContent = em;
             btn.addEventListener('click', () => {
-              state.config.variants.capIconValue = em;
+              store[keys.value] = em;
               renderGrid(searchInput.value);
               emit('config-changed');
             });
@@ -1053,18 +1147,18 @@ export class UIManager {
           const raw = searchInput.value.trim();
           renderGrid(raw);
           if (!raw || /[^\x00-\x7F]/.test(raw)) {
-            state.config.variants.capIconValue = raw;
+            store[keys.value] = raw;
             emit('config-changed');
           }
         } else {
-          state.config.variants.capIconValue = searchInput.value;
+          store[keys.value] = searchInput.value;
           renderGrid();
           emit('config-changed');
         }
       });
       searchInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && kind === 'material' && searchInput.value.trim()) {
-          state.config.variants.capIconValue = searchInput.value.trim().toLowerCase().replace(/\s+/g, '_');
+          store[keys.value] = searchInput.value.trim().toLowerCase().replace(/\s+/g, '_');
           renderGrid(searchInput.value);
           emit('config-changed');
         }
@@ -1327,20 +1421,20 @@ export class UIManager {
     };
 
     if (h.shape === 'square' || h.shape === 'cube') {
-      addNumber('Grid Columns (U)', h.cols, { min: 1, max: 16, step: 1 }, (v) => (h.cols = v));
-      addNumber('Grid Rows (U)', h.rows, { min: 1, max: 16, step: 1 }, (v) => (h.rows = v));
+      addNumber('Grid Columns (U)', h.cols, { min: 1, max: 24, step: 1 }, (v) => (h.cols = v));
+      addNumber('Grid Rows (U)', h.rows, { min: 1, max: 24, step: 1 }, (v) => (h.rows = v));
       if (h.shape === 'cube') {
-        addNumber('Grid Height (U)', h.heightU ?? 3, { min: 1, max: 16, step: 1 }, (v) => (h.heightU = v));
+        addNumber('Grid Height (U)', h.heightU ?? 3, { min: 1, max: 24, step: 1 }, (v) => (h.heightU = v));
       }
     } else {
-      addNumber('Grid Diameter (U)', h.diameterU ?? 5, { min: 1, max: 16, step: 1 }, (v) => (h.diameterU = v));
+      addNumber('Grid Diameter (U)', h.diameterU ?? 5, { min: 1, max: 24, step: 1 }, (v) => (h.diameterU = v));
     }
 
     if (h.shape === 'square' || h.shape === 'circle') {
-      addNumber('Plate Thickness (mm)', h.thickness, { min: 1.5, max: 20, step: 0.5 }, (v) => (h.thickness = v));
+      addNumber('Plate Thickness (mm)', h.thickness, { min: 1.5, max: 30, step: 0.5 }, (v) => (h.thickness = v));
     }
     if (h.shape === 'square') {
-      addNumber('Corner Radius (mm)', h.cornerRadius ?? 3.5, { min: 0.5, max: 20, step: 0.5 }, (v) => (h.cornerRadius = v));
+      addNumber('Corner Radius (mm)', h.cornerRadius ?? 3.5, { min: 0.5, max: 40, step: 0.5 }, (v) => (h.cornerRadius = v));
     }
     if (h.shape === 'sphere') {
       const cutPct = Math.round(100 - (h.sphereHeightPct ?? 50));
@@ -1352,9 +1446,9 @@ export class UIManager {
       );
     }
     if (h.boxMode) {
-      addNumber('Enclosure Depth (mm)', h.depth, { min: 6, max: 80, step: 1 }, (v) => (h.depth = v));
-      addNumber('Wall Thickness (mm)', h.wall, { min: 1.2, max: 10, step: 0.2 }, (v) => (h.wall = v));
-      addNumber('Shell Fit Clearance (mm)', h.lidClearance ?? 0.45, { min: 0.1, max: 1.5, step: 0.05 }, (v) => (h.lidClearance = v));
+      addNumber('Enclosure Depth (mm)', h.depth, { min: 6, max: 160, step: 1 }, (v) => (h.depth = v));
+      addNumber('Wall Thickness (mm)', h.wall, { min: 1.2, max: 12, step: 0.2 }, (v) => (h.wall = v));
+      addNumber('Shell Fit Clearance (mm)', h.lidClearance ?? 0.45, { min: 0.1, max: 2.0, step: 0.05 }, (v) => (h.lidClearance = v));
     }
 
     this.renderColorSlotPicker();
@@ -2441,16 +2535,43 @@ return { host, tokens };`;
     modal.classList.remove('hidden');
   }
 
-  openSavedProjectsModal(projects, { onLoad, onRename, onDelete }) {
+  openSavedProjectsModal(projects, { onLoad, onRename, onDelete, onExportAll, onImportJson }) {
     const modal = document.getElementById('projects-modal');
     const listEl = document.getElementById('saved-projects-list');
     const closeBtn = document.getElementById('projects-modal-close');
+    const exportBtn = document.getElementById('btn-export-projects');
+    const importBtn = document.getElementById('btn-import-projects');
+    const importInput = document.getElementById('input-import-projects');
     if (!modal || !listEl || !closeBtn) return;
+
+    const handleExport = () => {
+      if (typeof onExportAll === 'function') onExportAll();
+    };
+    const handleImportClick = () => {
+      if (importInput) {
+        importInput.value = '';
+        importInput.click();
+      }
+    };
+    const handleImportFile = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file || typeof onImportJson !== 'function') return;
+      try {
+        const text = await file.text();
+        const updated = await onImportJson(text, file.name);
+        if (updated) render(updated);
+      } catch (err) {
+        this.showToast(`Import failed: ${err.message || 'Invalid JSON'}`);
+      }
+    };
 
     const close = () => {
       modal.classList.add('hidden');
       closeBtn.removeEventListener('click', close);
       modal.removeEventListener('click', onBackdrop);
+      exportBtn?.removeEventListener('click', handleExport);
+      importBtn?.removeEventListener('click', handleImportClick);
+      importInput?.removeEventListener('change', handleImportFile);
     };
     const onBackdrop = (e) => {
       if (e.target === modal) close();
@@ -2458,10 +2579,11 @@ return { host, tokens };`;
 
     const render = (items) => {
       listEl.innerHTML = '';
+      if (exportBtn) exportBtn.disabled = !items || items.length === 0;
       if (!items || items.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'saved-projects-empty';
-        empty.textContent = 'No saved projects yet. Click Save in the top bar to store your current design.';
+        empty.textContent = 'No saved projects yet. Click Save in the top bar or Import .JSON below.';
         listEl.appendChild(empty);
         return;
       }
@@ -2543,6 +2665,9 @@ return { host, tokens };`;
     render(projects);
     closeBtn.addEventListener('click', close);
     modal.addEventListener('click', onBackdrop);
+    exportBtn?.addEventListener('click', handleExport);
+    importBtn?.addEventListener('click', handleImportClick);
+    importInput?.addEventListener('change', handleImportFile);
     modal.classList.remove('hidden');
   }
 

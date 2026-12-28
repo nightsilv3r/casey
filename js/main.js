@@ -484,6 +484,69 @@ async function init() {
         ui.showToast(`Deleted saved project "${name}"`);
         return next;
       },
+      onExportAll: () => {
+        const all = readSavedProjects();
+        if (all.length === 0) {
+          ui.showToast('No saved projects to export');
+          return;
+        }
+        const payload = {
+          format: 'casey-projects',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          projects: all,
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `casey-projects-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        ui.showToast(`Exported ${all.length} Casey ${all.length === 1 ? 'project' : 'projects'} (.json)`);
+      },
+      onImportJson: (text, filename) => {
+        const parsed = JSON.parse(text);
+        let incoming = [];
+        if (Array.isArray(parsed)) {
+          incoming = parsed;
+        } else if (parsed && Array.isArray(parsed.projects)) {
+          incoming = parsed.projects;
+        } else if (parsed && typeof parsed === 'object' && parsed.host) {
+          incoming = [parsed];
+        } else {
+          throw new Error('Not a valid Casey project .json file');
+        }
+        const valid = incoming.filter((p) => p && typeof p === 'object' && p.host);
+        if (valid.length === 0) {
+          throw new Error('No valid Casey projects found in file');
+        }
+        const existing = readSavedProjects();
+        const byName = new Map(existing.map((p) => [p.name, p]));
+        let added = 0;
+        for (const p of valid) {
+          const baseName = String(p.name || filename.replace(/\.json$/i, '') || 'imported-casey-project').trim();
+          let finalName = baseName;
+          if (byName.has(finalName)) {
+            let n = 2;
+            while (byName.has(`${baseName} (${n})`)) n++;
+            finalName = `${baseName} (${n})`;
+          }
+          const entry = {
+            ...p,
+            name: finalName,
+            savedAt: p.savedAt || Date.now(),
+          };
+          byName.set(finalName, entry);
+          added++;
+        }
+        const merged = Array.from(byName.values()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+        writeSavedProjects(merged);
+        ui.showToast(`Imported ${added} Casey ${added === 1 ? 'project' : 'projects'}`);
+        return merged;
+      },
     });
   });
 

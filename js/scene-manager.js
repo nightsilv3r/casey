@@ -28,6 +28,7 @@ export class SceneManager {
       canvas: this.canvas,
       antialias: true,
       alpha: true,
+      preserveDrawingBuffer: true,
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -865,7 +866,8 @@ export class SceneManager {
       const board = MCU_PROFILES[inst.config?.variants?.board ?? 'pro_micro'] ?? MCU_PROFILES.pico;
       const standoffH = inst.config?.params?.standoffHeight ?? 4.0;
       const usbX = board.usbOffsetX ?? 0;
-      const usbCenterY = 1.6 + standoffH + board.pcbT + board.usbH / 2;
+      const usbHeightOffset = inst.config?.params?.usbHeightOffset ?? 0;
+      const usbCenterY = 1.6 + standoffH + board.pcbT + board.usbH / 2 + usbHeightOffset;
       const rotRad = THREE.MathUtils.degToRad(inst.config?.rotation ?? 0);
       const dirX = Math.sin(rotRad);
       const dirZ = Math.cos(rotRad);
@@ -1862,18 +1864,90 @@ export class SceneManager {
   }
 
   /**
-   * Capture a compact JPEG preview thumbnail of the current 3D scene for the Saved Projects modal.
-   * Temporarily hides interactive gizmos/ghosts and renders a fresh frame so it works without preserveDrawingBuffer.
+   * Capture a crisp, top-down, auto-framed JPEG thumbnail of the Top Shell (Deckel) + its placed elements
+   * for the Saved Projects modal — always fits the preview box cleanly regardless of current camera angle or Print Bed mode.
    */
   captureThumbnail(width = 220, height = 148) {
     try {
-      const prevGizmoVis = this.gizmoGroup.visible;
-      const prevGhostVis = this.ghostGroup.visible;
+      // Save current scene visibility & camera state
+      const prev = {
+        gizmo: this.gizmoGroup.visible,
+        ghost: this.ghostGroup.visible,
+        floor: this.floorGrid.visible,
+        grid: this.gridOverlayGroup.visible,
+        host: this.hostGroup.visible,
+        bottom: this.bottomPlateGroup.visible,
+        instances: this.instancesGroup.visible,
+        printBed: this.printBedGroup.visible,
+        camPos: this.camera.position.clone(),
+        camQuat: this.camera.quaternion.clone(),
+        camFov: this.camera.fov,
+      };
+      const hiddenInsts = [];
+
+      // Isolate Top Shell (Deckel) + Top Shell instances only
       this.gizmoGroup.visible = false;
       this.ghostGroup.visible = false;
-      this.renderer.render(this.scene, this.camera);
+      this.floorGrid.visible = false;
+      this.gridOverlayGroup.visible = false;
+      this.bottomPlateGroup.visible = false;
+      this.printBedGroup.visible = false;
+      this.hostGroup.visible = true;
+      this.instancesGroup.visible = true;
 
+      for (const inst of state.instances) {
+        if (inst.target === 'bottom') {
+          const grp = this.instanceMeshes.get(inst.id);
+          if (grp && grp.visible) {
+            grp.visible = false;
+            hiddenInsts.push(grp);
+          }
+        }
+      }
+
+      // Compute tight bounding box of the Deckel + its placed elements
+      const box = new THREE.Box3();
+      if (this.hostMesh) box.expandByObject(this.hostMesh);
+      for (const inst of state.instances) {
+        if ((inst.target || 'host') === 'host') {
+          const grp = this.instanceMeshes.get(inst.id);
+          if (grp) box.expandByObject(grp);
+        }
+      }
+      if (box.isEmpty()) {
+        box.setFromCenterAndSize(new THREE.Vector3(0, 0, 0), new THREE.Vector3(80, 20, 60));
+      }
+
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      box.getCenter(center);
+      box.getSize(size);
+
+      // Fit tightly to the exact cropped thumbnail aspect ratio from directly above (slight 6% tilt for 3D depth)
       const src = this.renderer.domElement;
+      const srcW = src.width || 1;
+      const srcH = src.height || 1;
+      const targetAspect = width / height;
+      const srcAspect = srcW / srcH;
+
+      this.camera.fov = 34;
+      this.camera.updateProjectionMatrix();
+      const halfTanY = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+      const effHalfTanY = halfTanY * Math.min(1, srcAspect / targetAspect);
+      const effHalfTanX = effHalfTanY * targetAspect;
+      const dist = Math.max(
+        (Math.max(size.z, 12) / 2) / effHalfTanY,
+        (Math.max(size.x, 12) / 2) / effHalfTanX,
+        18
+      ) * 1.15;
+
+      this.camera.position.set(center.x, box.max.y + dist, center.z + dist * 0.06);
+      this.camera.lookAt(center.x, center.y, center.z);
+      this.camera.updateMatrixWorld(true);
+      this.renderer.render(this.scene, this.camera);
+      const gl = this.renderer.getContext();
+      if (gl && typeof gl.finish === 'function') gl.finish();
+
       const out = document.createElement('canvas');
       out.width = width;
       out.height = height;
@@ -1882,10 +1956,6 @@ export class SceneManager {
       ctx.fillRect(0, 0, width, height);
 
       // Center-crop source canvas to match thumbnail aspect ratio cleanly
-      const srcW = src.width || 1;
-      const srcH = src.height || 1;
-      const targetAspect = width / height;
-      const srcAspect = srcW / srcH;
       let sx = 0, sy = 0, sw = srcW, sh = srcH;
       if (srcAspect > targetAspect) {
         sw = srcH * targetAspect;
@@ -1896,11 +1966,23 @@ export class SceneManager {
       }
       ctx.drawImage(src, sx, sy, sw, sh, 0, 0, width, height);
 
-      this.gizmoGroup.visible = prevGizmoVis;
-      this.ghostGroup.visible = prevGhostVis;
+      // Restore scene visibility & camera state cleanly
+      for (const grp of hiddenInsts) grp.visible = true;
+      this.gizmoGroup.visible = prev.gizmo;
+      this.ghostGroup.visible = prev.ghost;
+      this.floorGrid.visible = prev.floor;
+      this.gridOverlayGroup.visible = prev.grid;
+      this.hostGroup.visible = prev.host;
+      this.bottomPlateGroup.visible = prev.bottom;
+      this.instancesGroup.visible = prev.instances;
+      this.printBedGroup.visible = prev.printBed;
+      this.camera.position.copy(prev.camPos);
+      this.camera.quaternion.copy(prev.camQuat);
+      this.camera.fov = prev.camFov;
+      this.camera.updateProjectionMatrix();
       this.renderer.render(this.scene, this.camera);
 
-      return out.toDataURL('image/jpeg', 0.8);
+      return out.toDataURL('image/jpeg', 0.82);
     } catch (err) {
       console.warn('Thumbnail capture skipped:', err);
       return null;

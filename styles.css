@@ -2445,6 +2445,21 @@ html, body {
   color: var(--md-sys-color-outline);
 }
 
+.projects-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.projects-modal-foot .btn {
+  font-size: 12px;
+  padding: 7px 12px;
+}
+
 .export-progress-card {
   width: 410px;
   gap: 16px;

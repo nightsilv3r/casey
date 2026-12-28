@@ -7,6 +7,7 @@ import {
   makeCylinder,
   makeRectGroove,
   mergeNormalized,
+  pillShape,
   roundedRectShape,
 } from '../../js/geometry-utils.js';
 
@@ -161,13 +162,14 @@ export const MCU_PROFILES = {
 export function buildMcuMount(cfg) {
   const board = MCU_PROFILES[cfg.variants.board ?? 'pro_micro'] ?? MCU_PROFILES.pico;
   const standoffH = cfg.params.standoffHeight ?? 4.0;
-  const skirtDepth = Math.max(0.5, cfg.skirtDepth ?? 2.0);
+  // Tiny 0.4 mm overlap into the 2.4 mm enclosure floor for watertight CSG fusion — never protrudes out the bottom!
+  const floorOverlap = 0.4;
   const useScrewBosses = Boolean(board.mountHoles) && (cfg.variants?.mountingHoles ?? true);
   const wall = 2.0;
 
   const geos = [];
-  // Base tray
-  geos.push(makeBox(board.w + wall * 2, 1.6 + skirtDepth, board.l + wall * 2, 0, -skirtDepth, 0));
+  // Base tray (Y = -0.4 .. 1.6 mm: sits flush inside the box floor without sticking out underneath!)
+  geos.push(makeBox(board.w + wall * 2, 1.6 + floorOverlap, board.l + wall * 2, 0, -floorOverlap, 0));
   // Side retention walls with snap clips
   const wallH = standoffH + board.pcbT + 1.4;
   geos.push(makeBox(wall, wallH, board.l + wall * 2, -(board.w / 2 + wall / 2), 1.6, 0));
@@ -205,8 +207,9 @@ export function buildMcuMount(cfg) {
 
   // Exact per-board USB port Z/Y/X position: sits on top of PCB (trayFloor 1.6 + standoffH + pcbT)
   const usbX = board.usbOffsetX ?? 0;
+  const usbHeightOffset = cfg.params.usbHeightOffset ?? 0;
   const usbBottomY = 1.6 + standoffH + board.pcbT;
-  const usbCenterY = usbBottomY + board.usbH / 2;
+  const usbCenterY = usbBottomY + board.usbH / 2 + usbHeightOffset;
   parts.push({
     geometry: makeBox(board.usbW, board.usbH, 7.0, usbX, usbBottomY, board.l / 2 - 1.5),
     colorSlot: 3,
@@ -214,12 +217,47 @@ export function buildMcuMount(cfg) {
     role: 'core',
   });
 
-  // Optional automatic USB cable-boot cutout centered on the exact board USB axis
+  // Optional automatic USB cutout centered on the exact board USB axis (Board-tight or Cable Boot + all USB standards + height offset!)
   if ((cfg.variants?.alignWithWall ?? true) && (cfg.variants?.autoUsbCutout ?? true)) {
+    const usbType = cfg.variants?.usbCutoutType ?? 'auto';
+    const boot = cfg.variants?.cableBootClearance ?? true;
+    const usbCutSpecs = boot
+      ? {
+          auto: { w: board.bootW, h: board.bootH, pill: false },
+          usb_c: { w: 13.0, h: 7.5, pill: true },
+          micro: { w: 12.0, h: 7.0, pill: false },
+          usb_a: { w: 17.5, h: 10.5, pill: false },
+          usb_b: { w: 15.0, h: 13.5, pill: false },
+        }
+      : {
+          auto: { w: board.usbW + 0.4, h: board.usbH + 0.4, pill: false },
+          usb_c: { w: 9.4, h: 3.6, pill: true },
+          micro: { w: 8.2, h: 3.2, pill: false },
+          usb_a: { w: 14.5, h: 6.8, pill: false },
+          usb_b: { w: 12.2, h: 11.0, pill: false },
+        };
+    const cutSpec = usbCutSpecs[usbType] ?? usbCutSpecs.auto;
     const cutLen = 18.0;
-    const cutBottomY = Math.max(0.8, usbCenterY - board.bootH / 2);
+    const cutZStart = board.l / 2 - 1.0;
+    const clampedCenterY = Math.max(cutSpec.h / 2 + 0.8, usbCenterY);
+
+    let cutGeo;
+    if (cutSpec.pill) {
+      cutGeo = extrudeVertical(pillShape(cutSpec.w, cutSpec.h), cutLen, 0, false);
+      cutGeo.rotateX(Math.PI / 2);
+      cutGeo.translate(usbX, clampedCenterY, cutZStart);
+    } else {
+      cutGeo = makeBox(
+        cutSpec.w,
+        cutSpec.h,
+        cutLen,
+        usbX,
+        clampedCenterY - cutSpec.h / 2,
+        cutZStart + cutLen / 2
+      );
+    }
     parts.push({
-      geometry: makeBox(board.bootW, board.bootH, cutLen, usbX, cutBottomY, board.l / 2 + cutLen / 2 - 1.0),
+      geometry: cutGeo,
       isHostCutout: true,
       role: 'cutout',
     });
