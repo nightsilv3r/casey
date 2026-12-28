@@ -435,7 +435,7 @@ export class UIManager {
     if (!def) return;
 
     if (def.printTested) {
-      this.el.configTitle.innerHTML = `${def.name} <span class="tested-sticker" title="Physically 3D-printed & fit-verified"><svg viewBox="0 0 88 44" aria-hidden="true"><polygon points="44,1 51.5,6.8 61.5,3.0 64.5,9.8 75.5,8.2 74.2,15.5 85.2,17.2 79.0,22 85.2,26.8 74.2,28.5 75.5,35.8 64.5,34.2 61.5,41.0 51.5,37.2 44,43 36.5,37.2 26.5,41.0 23.5,34.2 12.5,35.8 13.8,28.5 2.8,26.8 9.0,22 2.8,17.2 13.8,15.5 12.5,8.2 23.5,9.8 26.5,3.0 36.5,6.8" fill="currentColor"/></svg><span class="tested-sticker-text">VERIFIED</span></span>`;
+      this.el.configTitle.innerHTML = `${def.name} <span class="tested-sticker" title="Physically 3D-printed & fit-tested"><svg viewBox="0 0 88 44" aria-hidden="true"><polygon points="44,1 51.5,6.8 61.5,3.0 64.5,9.8 75.5,8.2 74.2,15.5 85.2,17.2 79.0,22 85.2,26.8 74.2,28.5 75.5,35.8 64.5,34.2 61.5,41.0 51.5,37.2 44,43 36.5,37.2 26.5,41.0 23.5,34.2 12.5,35.8 13.8,28.5 2.8,26.8 9.0,22 2.8,17.2 13.8,15.5 12.5,8.2 23.5,9.8 26.5,3.0 36.5,6.8" fill="currentColor"/></svg><span class="tested-sticker-text">TESTED</span></span>`;
     } else {
       this.el.configTitle.textContent = def.name;
     }

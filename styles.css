@@ -2741,8 +2741,8 @@ html, body {
   align-items: center;
   justify-content: center;
   vertical-align: middle;
-  width: 66px;
-  height: 30px;
+  width: 60px;
+  height: 29px;
   color: var(--md-sys-color-primary); /* Electabuzz Gold retro starburst */
   transform: rotate(-8deg);
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
@@ -2760,9 +2760,9 @@ html, body {
 .tested-sticker-text {
   position: absolute;
   font-family: var(--font-ui);
-  font-size: 7.8px;
+  font-size: 8.2px;
   font-weight: 900;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   color: #0e1111;
   line-height: 1;
 }
