@@ -1363,7 +1363,7 @@ export class UIManager {
 
         // Outer Screw-Head Counterbore Bool toggle + custom Head Dia / Depth
         const cbOn = h.screwCounterbore ?? true;
-        addSwitch('Screw Head Counterbore (Outer Bool)', cbOn, (val) => {
+        addCheckbox('Screw Head Counterbore', cbOn, (val) => {
           h.screwCounterbore = val;
           this._renderHostConfigurator();
           onHostEdit();

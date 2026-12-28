@@ -459,6 +459,19 @@ async function init() {
         ui.renderPlacementBanner();
         emit('host-changed', { newHost: true });
         ui.showToast(`Loaded "${proj.name}"`);
+        // Auto-backfill crisp top-down Deckel thumbnail for older saved/imported projects!
+        if (!proj.thumbnail && proj.name) {
+          requestAnimationFrame(() => {
+            const thumb = scene.captureThumbnail(220, 148);
+            if (!thumb) return;
+            const all = readSavedProjects();
+            const entry = all.find((p) => p.name === proj.name);
+            if (entry && !entry.thumbnail) {
+              entry.thumbnail = thumb;
+              writeSavedProjects(all);
+            }
+          });
+        }
       },
       onRename: async (oldName) => {
         const newName = await ui.promptExportName(oldName, {

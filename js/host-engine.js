@@ -55,8 +55,11 @@ function getHostScrewSpec(host) {
 
 /**
  * Build the exact negative cavity cylinder for a Top Shell or Bottom connection boss.
+ * Screws ALWAYS enter from the thinner lid side:
+ *  - High Walls On = Bottom Tub  -> screws enter from TOP of Deckel (through-bore + top counterbore) into blind Bottom Tub pilot holes.
+ *  - High Walls On = Top Shell / Sphere Dome -> screws enter from BOTTOM plate (through-bore + bottom counterbore) into blind Top Shell pilot holes.
  */
-function buildTopConnectorCavity(type, x, z, yTop, yBottom, host) {
+function buildTopConnectorCavity(type, x, z, yTop, yBottom, host, surfaceTopY = 0) {
   const totalH = Math.max(3.5, yTop - yBottom);
   if (type === 'magnets') {
     const { pocketR, pocketH } = getHostMagnetSpec(host);
@@ -64,8 +67,19 @@ function buildTopConnectorCavity(type, x, z, yTop, yBottom, host) {
     return makeCylinder(pocketR, pocketR, h + 1.0, 24, x, yBottom - 1.0, z);
   }
   if (type === 'screws') {
-    const { tapR } = getHostScrewSpec(host);
-    return makeCylinder(tapR, tapR, totalH + 1.0, 24, x, yBottom - 1.0, z);
+    const wallsOnBottom = (host.wallsOn || 'bottom') === 'bottom' && host.shape !== 'sphere';
+    const { tapR, clearR, counterbore, headR, headDepth } = getHostScrewSpec(host);
+    if (wallsOnBottom) {
+      // Deckel is the thin lid: full clearance through-bore + top-side screw-head counterbore!
+      const boreH = Math.max(totalH + 2.0, surfaceTopY - yBottom + 3.0);
+      const bore = makeCylinder(clearR, clearR, boreH, 24, x, yBottom - 1.0, z);
+      if (!counterbore) return bore;
+      const cb = makeCylinder(headR, headR, headDepth + 2.0, 24, x, surfaceTopY - headDepth, z);
+      return csgUnionGeos([bore, cb]);
+    }
+    // Top Shell has the high walls: blind self-tapping pilot hole upward from yBottom (top stays clean!)
+    const pilotH = Math.min(totalH, 10.0);
+    return makeCylinder(tapR, tapR, pilotH + 1.0, 24, x, yBottom - 1.0, z);
   }
   return null;
 }
@@ -77,8 +91,9 @@ function buildBottomConnectorCavity(type, x, z, yBase, host) {
     return makeCylinder(pocketR, pocketR, pocketH + 3.0, 24, x, yBase, z);
   }
   if (type === 'screws') {
+    // Called when Bottom Part is the thin lid (High Walls On = Top Shell or Sphere Dome):
+    // full clearance through-bore + bottom-side screw-head counterbore!
     const { clearR, counterbore, headR, headDepth } = getHostScrewSpec(host);
-    // Full through-bore + optional outer screw-head counterbore recessed into the bottom face!
     const bore = makeCylinder(clearR, clearR, 12.0, 24, x, yBase - 4.0, z);
     if (!counterbore) return bore;
     const cb = makeCylinder(headR, headR, headDepth + 1.0, 24, x, -1.0, z);
@@ -433,7 +448,7 @@ export function buildHostGeometry(host, tokens) {
         for (const [bx, bz] of positions) {
           const boss = buildTopConnectorBoss(connType, bx, bz, halfH - thick, halfH - thick - bossH, host);
           if (boss) geos.push(boss);
-          const cav = buildTopConnectorCavity(connType, bx, bz, halfH - thick, halfH - thick - bossH, host);
+          const cav = buildTopConnectorCavity(connType, bx, bz, halfH - thick, halfH - thick - bossH, host, halfH);
           if (cav) cavities.push(cav);
         }
       }
@@ -460,7 +475,7 @@ export function buildHostGeometry(host, tokens) {
       for (const [bx, bz] of positions) {
         const boss = buildTopConnectorBoss(connType, bx, bz, bossTopY, bossBottomY, host);
         if (boss) geos.push(boss);
-        const cav = buildTopConnectorCavity(connType, bx, bz, bossTopY, bossBottomY, host);
+        const cav = buildTopConnectorCavity(connType, bx, bz, bossTopY, bossBottomY, host, halfH);
         if (cav) cavities.push(cav);
       }
     }
@@ -512,7 +527,8 @@ export function buildHostGeometry(host, tokens) {
           geos.push(rib);
         }
 
-        const cav = buildTopConnectorCavity(connType, bx, bz, bTop, bBottom, host);
+        const yOuterTop = Math.sqrt(Math.max(0, radius * radius - rBoss * rBoss));
+        const cav = buildTopConnectorCavity(connType, bx, bz, bTop, bBottom, host, yOuterTop);
         if (cav) cavities.push(cav);
       }
     }
@@ -581,12 +597,11 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
               )
             );
           } else if (connType === 'screws') {
-            cavities.push(makeCylinder(screwSpec.clearR, screwSpec.clearR, tubH + 4.0, 24, bx, -2.0, bz));
-            if (screwSpec.counterbore) {
-              cavities.push(
-                makeCylinder(screwSpec.headR, screwSpec.headR, screwSpec.headDepth + 1.0, 24, bx, -1.0, bz)
-              );
-            }
+            // Blind self-tapping pilot hole down into the Bottom Tub corner pillar (screws enter from Top Deckel!)
+            const pilotBotY = Math.max(1.2, topBossY - 9.0);
+            cavities.push(
+              makeCylinder(screwSpec.tapR, screwSpec.tapR, topBossY - pilotBotY + 1.5, 24, bx, pilotBotY, bz)
+            );
           }
         }
       }
@@ -646,12 +661,11 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
               )
             );
           } else if (connType === 'screws') {
-            cavities.push(makeCylinder(screwSpec.clearR, screwSpec.clearR, tubH + 4.0, 24, bx, -2.0, bz));
-            if (screwSpec.counterbore) {
-              cavities.push(
-                makeCylinder(screwSpec.headR, screwSpec.headR, screwSpec.headDepth + 1.0, 24, bx, -1.0, bz)
-              );
-            }
+            // Blind self-tapping pilot hole down into the Bottom Tub corner pillar (screws enter from Top Deckel!)
+            const pilotBotY = Math.max(1.2, topBossY - 9.0);
+            cavities.push(
+              makeCylinder(screwSpec.tapR, screwSpec.tapR, topBossY - pilotBotY + 1.5, 24, bx, pilotBotY, bz)
+            );
           }
         }
       }
@@ -708,12 +722,11 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
               )
             );
           } else if (connType === 'screws') {
-            cavities.push(makeCylinder(screwSpec.clearR, screwSpec.clearR, tubH + 4.0, 24, bx, -2.0, bz));
-            if (screwSpec.counterbore) {
-              cavities.push(
-                makeCylinder(screwSpec.headR, screwSpec.headR, screwSpec.headDepth + 1.0, 24, bx, -1.0, bz)
-              );
-            }
+            // Blind self-tapping pilot hole down into the Bottom Tub corner pillar (screws enter from Top Deckel!)
+            const pilotBotY = Math.max(1.2, topBossY - 9.0);
+            cavities.push(
+              makeCylinder(screwSpec.tapR, screwSpec.tapR, topBossY - pilotBotY + 1.5, 24, bx, pilotBotY, bz)
+            );
           }
         }
       }

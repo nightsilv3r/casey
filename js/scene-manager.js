@@ -1865,12 +1865,15 @@ export class SceneManager {
 
   /**
    * Capture a crisp, top-down, auto-framed JPEG thumbnail of the Top Shell (Deckel) + its placed elements
-   * for the Saved Projects modal — always fits the preview box cleanly regardless of current camera angle or Print Bed mode.
+   * using an offscreen WebGLRenderTarget + readRenderTargetPixels (100% reliable across all browsers/GPUs,
+   * zero main-canvas flicker, exact 220×148 aspect fit!).
    */
   captureThumbnail(width = 220, height = 148) {
+    let rt = null;
     try {
-      // Save current scene visibility & camera state
+      // Save current scene visibility, background & camera state
       const prev = {
+        bg: this.scene.background,
         gizmo: this.gizmoGroup.visible,
         ghost: this.ghostGroup.visible,
         floor: this.floorGrid.visible,
@@ -1882,10 +1885,13 @@ export class SceneManager {
         camPos: this.camera.position.clone(),
         camQuat: this.camera.quaternion.clone(),
         camFov: this.camera.fov,
+        camAspect: this.camera.aspect,
+        renderTarget: this.renderer.getRenderTarget(),
       };
       const hiddenInsts = [];
 
       // Isolate Top Shell (Deckel) + Top Shell instances only
+      this.scene.background = new THREE.Color(0x131717);
       this.gizmoGroup.visible = false;
       this.ghostGroup.visible = false;
       this.floorGrid.visible = false;
@@ -1907,11 +1913,17 @@ export class SceneManager {
 
       // Compute tight bounding box of the Deckel + its placed elements
       const box = new THREE.Box3();
-      if (this.hostMesh) box.expandByObject(this.hostMesh);
+      if (this.hostMesh) {
+        this.hostMesh.updateWorldMatrix(true, false);
+        box.expandByObject(this.hostMesh);
+      }
       for (const inst of state.instances) {
         if ((inst.target || 'host') === 'host') {
           const grp = this.instanceMeshes.get(inst.id);
-          if (grp) box.expandByObject(grp);
+          if (grp) {
+            grp.updateWorldMatrix(true, true);
+            box.expandByObject(grp);
+          }
         }
       }
       if (box.isEmpty()) {
@@ -1923,51 +1935,43 @@ export class SceneManager {
       box.getCenter(center);
       box.getSize(size);
 
-      // Fit tightly to the exact cropped thumbnail aspect ratio from directly above (slight 6% tilt for 3D depth)
-      const src = this.renderer.domElement;
-      const srcW = src.width || 1;
-      const srcH = src.height || 1;
-      const targetAspect = width / height;
-      const srcAspect = srcW / srcH;
-
+      // Fit tightly to exact thumbnail aspect ratio from directly above (slight 6% tilt for 3D depth shading)
+      const aspect = width / height;
       this.camera.fov = 34;
+      this.camera.aspect = aspect;
       this.camera.updateProjectionMatrix();
       const halfTanY = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-      const effHalfTanY = halfTanY * Math.min(1, srcAspect / targetAspect);
-      const effHalfTanX = effHalfTanY * targetAspect;
+      const halfTanX = halfTanY * aspect;
       const dist = Math.max(
-        (Math.max(size.z, 12) / 2) / effHalfTanY,
-        (Math.max(size.x, 12) / 2) / effHalfTanX,
+        (Math.max(size.z, 12) / 2) / halfTanY,
+        (Math.max(size.x, 12) / 2) / halfTanX,
         18
-      ) * 1.15;
+      ) * 1.18;
 
       this.camera.position.set(center.x, box.max.y + dist, center.z + dist * 0.06);
       this.camera.lookAt(center.x, center.y, center.z);
       this.camera.updateMatrixWorld(true);
+
+      // Render directly into an offscreen WebGLRenderTarget and read pixels cleanly
+      rt = new THREE.WebGLRenderTarget(width, height, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+      });
+      this.renderer.setRenderTarget(rt);
+      this.renderer.clear();
       this.renderer.render(this.scene, this.camera);
-      const gl = this.renderer.getContext();
-      if (gl && typeof gl.finish === 'function') gl.finish();
 
-      const out = document.createElement('canvas');
-      out.width = width;
-      out.height = height;
-      const ctx = out.getContext('2d');
-      ctx.fillStyle = '#131717';
-      ctx.fillRect(0, 0, width, height);
+      const pixels = new Uint8Array(width * height * 4);
+      this.renderer.readRenderTargetPixels(rt, 0, 0, width, height, pixels);
 
-      // Center-crop source canvas to match thumbnail aspect ratio cleanly
-      let sx = 0, sy = 0, sw = srcW, sh = srcH;
-      if (srcAspect > targetAspect) {
-        sw = srcH * targetAspect;
-        sx = (srcW - sw) / 2;
-      } else {
-        sh = srcW / targetAspect;
-        sy = (srcH - sh) / 2;
-      }
-      ctx.drawImage(src, sx, sy, sw, sh, 0, 0, width, height);
+      // Restore scene, camera, and render target immediately
+      this.renderer.setRenderTarget(prev.renderTarget);
+      rt.dispose();
+      rt = null;
 
-      // Restore scene visibility & camera state cleanly
       for (const grp of hiddenInsts) grp.visible = true;
+      this.scene.background = prev.bg;
       this.gizmoGroup.visible = prev.gizmo;
       this.ghostGroup.visible = prev.ghost;
       this.floorGrid.visible = prev.floor;
@@ -1979,11 +1983,44 @@ export class SceneManager {
       this.camera.position.copy(prev.camPos);
       this.camera.quaternion.copy(prev.camQuat);
       this.camera.fov = prev.camFov;
+      this.camera.aspect = prev.camAspect;
       this.camera.updateProjectionMatrix();
-      this.renderer.render(this.scene, this.camera);
 
-      return out.toDataURL('image/jpeg', 0.82);
+      // Copy flipped-Y linear RGBA pixels -> sRGB onto a 2D canvas and encode compact JPEG
+      // (Three.js WebGLRenderTarget outputs linear values, so linear->sRGB keeps Casey colors vivid!)
+      const linToSrgb = new Uint8Array(256);
+      for (let i = 0; i < 256; i++) {
+        const c = i / 255;
+        const s = c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+        linToSrgb[i] = Math.max(0, Math.min(255, Math.round(s * 255)));
+      }
+      const out = document.createElement('canvas');
+      out.width = width;
+      out.height = height;
+      const ctx = out.getContext('2d');
+      const imgData = ctx.createImageData(width, height);
+      const dst = imgData.data;
+      const rowBytes = width * 4;
+      for (let y = 0; y < height; y++) {
+        const srcRow = (height - 1 - y) * rowBytes;
+        const dstRow = y * rowBytes;
+        for (let x = 0; x < rowBytes; x += 4) {
+          dst[dstRow + x] = linToSrgb[pixels[srcRow + x]];
+          dst[dstRow + x + 1] = linToSrgb[pixels[srcRow + x + 1]];
+          dst[dstRow + x + 2] = linToSrgb[pixels[srcRow + x + 2]];
+          dst[dstRow + x + 3] = 255;
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      return out.toDataURL('image/jpeg', 0.84);
     } catch (err) {
+      if (rt) {
+        try {
+          this.renderer.setRenderTarget(null);
+          rt.dispose();
+        } catch {}
+      }
       console.warn('Thumbnail capture skipped:', err);
       return null;
     }
