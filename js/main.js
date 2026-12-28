@@ -437,27 +437,33 @@ async function init() {
     ui.showToast(`Saved "${name}" to browser storage`);
   });
 
+  const applyProjectSnapshot = (proj) => {
+    if (!proj || typeof proj !== 'object') return false;
+    if (proj.tokens) Object.assign(state.tokens, proj.tokens);
+    if (Array.isArray(proj.filaments)) {
+      proj.filaments.forEach((f, idx) => {
+        if (state.filaments[idx] && f?.color) state.filaments[idx].color = f.color;
+      });
+    }
+    if (proj.host) Object.assign(state.host, proj.host);
+    state.instances = Array.isArray(proj.instances) ? structuredClone(proj.instances) : [];
+    state.selectedInstanceId = null;
+    state.placingMode = false;
+    state.draftHost = null;
+    lastProjectName = proj.name || '';
+    ui.renderFilamentBar();
+    ui.renderLibrary();
+    ui.renderConfigurator();
+    ui.syncHostToolbar();
+    ui.renderPlacementBanner();
+    emit('host-changed', { newHost: true });
+    return true;
+  };
+
   document.getElementById('btn-load-project').addEventListener('click', () => {
     ui.openSavedProjectsModal(readSavedProjects(), {
       onLoad: (proj) => {
-        if (proj.tokens) Object.assign(state.tokens, proj.tokens);
-        if (Array.isArray(proj.filaments)) {
-          proj.filaments.forEach((f, idx) => {
-            if (state.filaments[idx] && f?.color) state.filaments[idx].color = f.color;
-          });
-        }
-        if (proj.host) Object.assign(state.host, proj.host);
-        state.instances = Array.isArray(proj.instances) ? structuredClone(proj.instances) : [];
-        state.selectedInstanceId = null;
-        state.placingMode = false;
-        state.draftHost = null;
-        lastProjectName = proj.name || '';
-        ui.renderFilamentBar();
-        ui.renderLibrary();
-        ui.renderConfigurator();
-        ui.syncHostToolbar();
-        ui.renderPlacementBanner();
-        emit('host-changed', { newHost: true });
+        applyProjectSnapshot(proj);
         ui.showToast(`Loaded "${proj.name}"`);
         // Auto-backfill crisp top-down Deckel thumbnail for older saved/imported projects!
         if (!proj.thumbnail && proj.name) {
@@ -630,8 +636,13 @@ async function init() {
     await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
   }
 
-  // Generate a fresh randomized, coherent hardware pad on load from library/startup.json
-  generateRandomPad(ui, true);
+  // Resume the most recently saved project if available; otherwise generate a randomized showcase pad!
+  const savedOnBoot = readSavedProjects();
+  if (savedOnBoot.length > 0 && savedOnBoot[0]?.host) {
+    applyProjectSnapshot(savedOnBoot[0]);
+  } else {
+    generateRandomPad(ui, true);
+  }
   preview.updatePreview();
   pushHistoryNow();
   scene.frameSceneTopDown();
