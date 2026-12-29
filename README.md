@@ -1,5 +1,7 @@
 # Casey (v1.3)
 
+**Try it live:** [https://nightsilv3r.github.io/casey/](https://nightsilv3r.github.io/casey/)
+
 > [!CAUTION]
 > Not all hardware elements and tolerances have been physically 3D-printed and fit-tested. Please double-check dimensions and run a quick test print for tight-fitting parts (switches, displays, MCU trays, magnets, and knobs).
 
