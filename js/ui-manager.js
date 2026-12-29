@@ -360,25 +360,216 @@ export class UIManager {
     const field = document.createElement('div');
     field.className = 'm3-slider-field';
 
-    let curMin = Math.min(min, Number(value));
-    let curMax = Math.max(max, Number(value));
-    const hardFloor = min >= 0 ? 0 : -Infinity;
+    const unitMatch = labelText.match(/\s*\((mm|U|°|%)\)\s*$/i);
+    const rawUnit = unitMatch ? unitMatch[1] : '';
+    const isMm = rawUnit.toLowerCase() === 'mm';
+    const isU = rawUnit.toUpperCase() === 'U';
+    const isLinear = isMm || isU;
+    const cleanLabel = unitMatch ? labelText.slice(0, unitMatch.index).trim() : labelText;
 
     const header = document.createElement('div');
     header.className = 'm3-slider-header';
     const lbl = document.createElement('label');
-    lbl.textContent = labelText;
+    lbl.textContent = cleanLabel;
+    lbl.title = cleanLabel;
 
-    const num = document.createElement('input');
-    num.type = 'number';
-    num.className = 'm3-slider-num';
-    num.value = value;
-    num.step = step;
-    num.title = 'Type any value to adjust or expand the slider range';
+    const fitInputWidth = (inp) => {
+      const chars = Math.max(1, String(inp.value ?? '').length);
+      inp.style.setProperty('--ch', String(chars));
+    };
+
+    const makeUnitBox = (unitTxt, initVal, tooltip, inputStep = 0.1, floorVal = -Infinity) => {
+      const box = document.createElement('div');
+      box.className = 'm3-slider-box';
+      const inp = document.createElement('input');
+      inp.type = 'number';
+      inp.step = inputStep;
+      inp.value = initVal;
+      inp.title = `${tooltip} · Drag up/down to scrub, click to type`;
+      fitInputWidth(inp);
+      box.appendChild(inp);
+      if (unitTxt) {
+        const uSpan = document.createElement('span');
+        uSpan.className = 'm3-slider-box-unit';
+        uSpan.textContent = unitTxt;
+        uSpan.title = 'Drag up/down to adjust, click to type';
+        box.appendChild(uSpan);
+      }
+
+      // Blender/Figma-style vertical drag-to-scrub (up = increase, down = decrease)
+      box.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        // If user is already focused inside the input and clicking to place caret, let normal text selection work unless they drag vertically
+        const startY = e.clientY;
+        const startVal = parseFloat(inp.value) || 0;
+        let dragging = false;
+        let lastApplied = startVal;
+
+        const onMove = (ev) => {
+          const dy = startY - ev.clientY;
+          if (!dragging && Math.abs(dy) < 3) return;
+          if (!dragging) {
+            dragging = true;
+            inp.blur();
+            box.classList.add('scrubbing');
+            document.body.classList.add('is-scrubbing');
+            document.body.style.userSelect = 'none';
+          }
+          ev.preventDefault();
+          const stepSize = ev.shiftKey ? inputStep * 0.5 : ev.altKey ? inputStep * 10 : inputStep;
+          const steps = Math.round(dy / 5);
+          const next = Math.max(floorVal, Number((startVal + steps * stepSize).toFixed(2)));
+          if (next !== lastApplied) {
+            lastApplied = next;
+            inp.value = next;
+            fitInputWidth(inp);
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        };
+
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          if (dragging) {
+            box.classList.remove('scrubbing');
+            document.body.classList.remove('is-scrubbing');
+            document.body.style.userSelect = '';
+            // Suppress trailing click focus after a scrub drag
+            const eatClick = (ce) => {
+              ce.preventDefault();
+              ce.stopPropagation();
+            };
+            box.addEventListener('click', eatClick, { capture: true, once: true });
+            setTimeout(() => box.removeEventListener('click', eatClick, { capture: true }), 50);
+          } else if (e.target !== inp) {
+            inp.focus();
+            inp.select();
+          }
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      });
+
+      return { box, input: inp, fit: () => fitInputWidth(inp) };
+    };
 
     const slider = document.createElement('input');
     slider.type = 'range';
     slider.className = 'm3-slider';
+
+    if (isLinear) {
+      const unitMm = state.tokens?.unitMm || 19.05;
+      const useUnitSlider = isU || max >= 10;
+      const hardFloorMm = min >= 0 ? 0 : -Infinity;
+      const hardFloorU = min >= 0 ? 0 : -Infinity;
+
+      const fmtMm = (v) => (Math.abs(v) < 0.005 ? 0 : Number(v.toFixed(2)));
+      const fmtU = (v) => (Math.abs(v) < 0.005 ? 0 : Number(v.toFixed(2)));
+
+      const initVal = Number(value);
+      const initMm = isU ? initVal * unitMm : initVal;
+      const initU = isU ? initVal : initVal / unitMm;
+
+      let curMinS = useUnitSlider
+        ? Math.floor((isU ? Math.min(min, initU) : Math.min(min, initMm) / unitMm) * 8) / 8
+        : Math.min(min, initMm);
+      let curMaxS = useUnitSlider
+        ? Math.ceil((isU ? Math.max(max, initU) : Math.max(max, initMm) / unitMm) * 8) / 8
+        : Math.max(max, initMm);
+
+      slider.min = curMinS;
+      slider.max = curMaxS;
+      slider.step = useUnitSlider ? 0.125 : step;
+      slider.value = useUnitSlider ? initU : initMm;
+
+      const syncTrack = (sVal) => {
+        const span = Math.max(1e-6, curMaxS - curMinS);
+        const pct = Math.max(0, Math.min(100, ((sVal - curMinS) / span) * 100));
+        slider.style.setProperty('--slider-pct', `${pct}%`);
+      };
+      syncTrack(useUnitSlider ? initU : initMm);
+
+      const mmBox = makeUnitBox('mm', fmtMm(initMm), `Millimeters (1U = ${unitMm} mm)`, 0.1, hardFloorMm);
+      const uBox = makeUnitBox('U', fmtU(initU), `Grid units (1U = ${unitMm} mm, slider steps in 1/8 U)`, 0.1, hardFloorU);
+
+      const expandAndSyncSlider = (sVal) => {
+        if (sVal > curMaxS) {
+          curMaxS = useUnitSlider ? Math.ceil(sVal * 8) / 8 : sVal;
+          slider.max = curMaxS;
+        } else if (sVal < curMinS) {
+          curMinS = useUnitSlider ? Math.floor(sVal * 8) / 8 : sVal;
+          slider.min = curMinS;
+        }
+        slider.value = sVal;
+        syncTrack(sVal);
+      };
+
+      slider.addEventListener('input', () => {
+        const sVal = parseFloat(slider.value);
+        if (Number.isNaN(sVal)) return;
+        if (useUnitSlider) {
+          const u = sVal;
+          const mm = Math.max(hardFloorMm, fmtMm(u * unitMm));
+          uBox.input.value = fmtU(u);
+          mmBox.input.value = mm;
+          uBox.fit();
+          mmBox.fit();
+          syncTrack(u);
+          onChange(isU ? u : mm);
+        } else {
+          const mm = Math.max(hardFloorMm, sVal);
+          const u = mm / unitMm;
+          mmBox.input.value = fmtMm(mm);
+          uBox.input.value = fmtU(u);
+          mmBox.fit();
+          uBox.fit();
+          syncTrack(mm);
+          onChange(mm);
+        }
+      });
+
+      mmBox.input.addEventListener('input', () => {
+        mmBox.fit();
+        const raw = parseFloat(mmBox.input.value);
+        if (Number.isNaN(raw)) return;
+        const mm = Math.max(hardFloorMm, raw);
+        const u = mm / unitMm;
+        uBox.input.value = fmtU(u);
+        uBox.fit();
+        expandAndSyncSlider(useUnitSlider ? u : mm);
+        onChange(isU ? u : mm);
+      });
+
+      uBox.input.addEventListener('input', () => {
+        uBox.fit();
+        const raw = parseFloat(uBox.input.value);
+        if (Number.isNaN(raw)) return;
+        const u = Math.max(hardFloorU, raw);
+        const mm = fmtMm(u * unitMm);
+        mmBox.input.value = mm;
+        mmBox.fit();
+        expandAndSyncSlider(useUnitSlider ? u : mm);
+        onChange(isU ? u : mm);
+      });
+
+      const rightWrap = document.createElement('div');
+      rightWrap.className = 'm3-slider-right';
+      rightWrap.append(mmBox.box, uBox.box);
+      header.append(lbl, rightWrap);
+      field.append(header, slider);
+      return field;
+    }
+
+    // Non-linear sliders (° / % / unitless)
+    let curMin = Math.min(min, Number(value));
+    let curMax = Math.max(max, Number(value));
+    const hardFloor = min >= 0 ? 0 : -Infinity;
+
+    const valBox = makeUnitBox(rawUnit, value, 'Type any value to adjust or expand the slider range', step, hardFloor);
+
     slider.min = curMin;
     slider.max = curMax;
     slider.step = step;
@@ -394,14 +585,16 @@ export class UIManager {
     slider.addEventListener('input', () => {
       const v = parseFloat(slider.value);
       if (!Number.isNaN(v)) {
-        num.value = v;
+        valBox.input.value = Number(v.toFixed(2));
+        valBox.fit();
         syncTrack(v);
         onChange(v);
       }
     });
 
-    num.addEventListener('input', () => {
-      const raw = parseFloat(num.value);
+    valBox.input.addEventListener('input', () => {
+      valBox.fit();
+      const raw = parseFloat(valBox.input.value);
       if (Number.isNaN(raw)) return;
       const v = Math.max(hardFloor, raw);
       if (v > curMax) {
@@ -416,7 +609,7 @@ export class UIManager {
       onChange(v);
     });
 
-    header.append(lbl, num);
+    header.append(lbl, valBox.box);
     field.append(header, slider);
     return field;
   }
@@ -1230,7 +1423,7 @@ export class UIManager {
       this.el.variantsContainer.appendChild(row);
     };
 
-    addCheckbox('Enclosure / Box Mode (Top Shell + Bottom)', h.boxMode, (val) => {
+    addCheckbox('Enclosure / Box Mode', h.boxMode, (val) => {
       h.boxMode = val;
       this._renderHostConfigurator();
       onHostEdit();
@@ -1272,6 +1465,35 @@ export class UIManager {
         }
         wallRow.append(wallLbl, wallSeg);
         this.el.variantsContainer.appendChild(wallRow);
+      } else {
+        const lipRow = document.createElement('div');
+        lipRow.className = 'param-row conn-toggle-row';
+        const lipLbl = document.createElement('label');
+        lipLbl.textContent = 'Alignment Lip On';
+        const lipSeg = document.createElement('div');
+        lipSeg.className = 'segmented';
+        lipSeg.style.width = '100%';
+        lipSeg.style.display = 'grid';
+        lipSeg.style.gridTemplateColumns = '1fr 1fr';
+        const activeLip = h.sphereLipOn || 'bottom';
+        for (const opt of [
+          { value: 'bottom', label: 'Bottom Part' },
+          { value: 'top', label: 'Top Dome' },
+        ]) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `seg-btn ${activeLip === opt.value ? 'active' : ''}`;
+          b.textContent = opt.label;
+          b.addEventListener('click', () => {
+            if ((h.sphereLipOn || 'bottom') === opt.value) return;
+            h.sphereLipOn = opt.value;
+            this._renderHostConfigurator();
+            onHostEdit();
+          });
+          lipSeg.appendChild(b);
+        }
+        lipRow.append(lipLbl, lipSeg);
+        this.el.variantsContainer.appendChild(lipRow);
       }
 
       // M3 Segmented Toggle: Magnets | Screws | Lip
@@ -1367,25 +1589,13 @@ export class UIManager {
         scrRow.append(scrLbl, scrSel);
         this.el.variantsContainer.appendChild(scrRow);
 
-        // Outer Screw-Head Counterbore Bool toggle + custom Head Dia / Depth
+        // Outer Screw-Head Counterbore Bool toggle (dimensions live in Card 2: Dimensions & Fit)
         const cbOn = h.screwCounterbore ?? true;
         addCheckbox('Screw Head Counterbore', cbOn, (val) => {
           h.screwCounterbore = val;
           this._renderHostConfigurator();
           onHostEdit();
         });
-        if (cbOn) {
-          const def = scrDefaults[h.screwPreset || 'm3'] || scrDefaults.m3;
-          const addSmallNum = (label, val, { min, max, step }, onVal) => {
-            const row = this._createM3SliderRow(label, val, { min, max, step }, (n) => {
-              onVal(n);
-              onHostEdit();
-            });
-            this.el.variantsContainer.appendChild(row);
-          };
-          addSmallNum('Head Bool Dia (mm)', h.screwHeadDia ?? def.headDia, { min: 2.5, max: 14, step: 0.2 }, (v) => (h.screwHeadDia = v));
-          addSmallNum('Head Bool Depth (mm)', h.screwHeadDepth ?? def.headDepth, { min: 0.6, max: 10, step: 0.2 }, (v) => (h.screwHeadDepth = v));
-        }
       }
     }
 
@@ -1427,34 +1637,47 @@ export class UIManager {
     };
 
     if (h.shape === 'square' || h.shape === 'cube') {
-      addNumber('Grid Columns (U)', h.cols, { min: 1, max: 24, step: 1 }, (v) => (h.cols = v));
-      addNumber('Grid Rows (U)', h.rows, { min: 1, max: 24, step: 1 }, (v) => (h.rows = v));
+      addNumber('Columns (U)', h.cols, { min: 1, max: 24, step: 1 }, (v) => (h.cols = v));
+      addNumber('Rows (U)', h.rows, { min: 1, max: 24, step: 1 }, (v) => (h.rows = v));
       if (h.shape === 'cube') {
-        addNumber('Grid Height (U)', h.heightU ?? 3, { min: 1, max: 24, step: 1 }, (v) => (h.heightU = v));
+        addNumber('Height (U)', h.heightU ?? 3, { min: 1, max: 24, step: 1 }, (v) => (h.heightU = v));
       }
     } else {
-      addNumber('Grid Diameter (U)', h.diameterU ?? 5, { min: 1, max: 24, step: 1 }, (v) => (h.diameterU = v));
+      addNumber('Diameter (U)', h.diameterU ?? 5, { min: 1, max: 24, step: 1 }, (v) => (h.diameterU = v));
     }
 
     if (h.shape === 'square' || h.shape === 'circle') {
-      addNumber('Plate Thickness (mm)', h.thickness, { min: 1.5, max: 30, step: 0.5 }, (v) => (h.thickness = v));
+      addNumber('Thickness (mm)', h.thickness, { min: 1.5, max: 30, step: 0.5 }, (v) => (h.thickness = v));
     }
     if (h.shape === 'square') {
-      addNumber('Corner Radius (mm)', h.cornerRadius ?? 3.5, { min: 0.5, max: 40, step: 0.5 }, (v) => (h.cornerRadius = v));
+      addNumber('Radius (mm)', h.cornerRadius ?? 3.5, { min: 0.5, max: 40, step: 0.5 }, (v) => (h.cornerRadius = v));
     }
     if (h.shape === 'sphere') {
       const cutPct = Math.round(100 - (h.sphereHeightPct ?? 50));
       addNumber(
-        'Bottom Cut % (50 = Half)',
+        'Bottom Cut (%)',
         cutPct,
         { min: 0, max: 75, step: 5 },
         (v) => (h.sphereHeightPct = Math.max(25, Math.min(100, 100 - v)))
       );
     }
     if (h.boxMode) {
-      addNumber('Enclosure Depth (mm)', h.depth, { min: 6, max: 160, step: 1 }, (v) => (h.depth = v));
-      addNumber('Wall Thickness (mm)', h.wall, { min: 1.2, max: 12, step: 0.2 }, (v) => (h.wall = v));
-      addNumber('Shell Fit Clearance (mm)', h.lidClearance ?? 0.45, { min: 0.1, max: 2.0, step: 0.05 }, (v) => (h.lidClearance = v));
+      if (h.shape === 'square' || h.shape === 'circle') {
+        addNumber('Depth (mm)', h.depth, { min: 6, max: 160, step: 1 }, (v) => (h.depth = v));
+      }
+      addNumber('Wall (mm)', h.wall, { min: 1.2, max: 12, step: 0.2 }, (v) => (h.wall = v));
+      addNumber('Clearance (mm)', h.lidClearance ?? 0.45, { min: 0.1, max: 2.0, step: 0.05 }, (v) => (h.lidClearance = v));
+      if ((h.connectorType || 'magnets') === 'screws' && (h.screwCounterbore ?? true)) {
+        const scrDefaults = {
+          m2: { headDia: 4.2, headDepth: 2.0 },
+          m2_5: { headDia: 5.0, headDepth: 2.4 },
+          m3: { headDia: 6.0, headDepth: 2.8 },
+          m4: { headDia: 7.6, headDepth: 3.6 },
+        };
+        const def = scrDefaults[h.screwPreset || 'm3'] || scrDefaults.m3;
+        addNumber('Head Dia (mm)', h.screwHeadDia ?? def.headDia, { min: 2.5, max: 14, step: 0.2 }, (v) => (h.screwHeadDia = v));
+        addNumber('Head Depth (mm)', h.screwHeadDepth ?? def.headDepth, { min: 0.6, max: 10, step: 0.2 }, (v) => (h.screwHeadDepth = v));
+      }
     }
 
     this.renderColorSlotPicker();

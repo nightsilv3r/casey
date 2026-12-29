@@ -26,11 +26,15 @@ export function buildMxKey(cfg, tokens) {
   const parts = [];
   const u = tokens.unitMm;
   const gap = Math.max(0, tokens.gapMm ?? 0);
-  const unitsX = cfg.params.keyUnitsX ?? 1;
+  const unitsX =
+    cfg.params.keyWidthMm !== undefined ? cfg.params.keyWidthMm / u : cfg.params.keyUnitsX ?? 1;
   const clearance = cfg.params.socketClearance ?? 0.05;
   const bezelH = Math.max(0, cfg.params.bezelHeight ?? 0);
   const skirtDepth = Math.max(1.5, cfg.skirtDepth ?? 3.0);
-  const outerW = Math.max(17.5, unitsX * u + Math.max(0, unitsX - 1) * gap - 0.5);
+  const outerW =
+    cfg.params.keyWidthMm !== undefined
+      ? Math.max(17.5, cfg.params.keyWidthMm - 0.5)
+      : Math.max(17.5, unitsX * u + Math.max(0, unitsX - 1) * gap - 0.5);
   const outerD = Math.max(17.5, u - 0.5);
   const isFlush = bezelH <= 0.01;
   const frameW = isFlush ? Math.max(16.0, outerW - 2.2) : outerW;

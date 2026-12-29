@@ -20,7 +20,8 @@ This document defines the standardized UI, naming, interaction, and fabrication 
   - Wall alignment toggles: `Align to Wall`, `Auto Wall Cutout`, `Cable Clearance`
 
 ### Parameter Labels (`params[].label`)
-- Always follow **`Label (unit)`**: `Width (U)`, `Depth (U)`, `Height (mm)`, `Diameter (mm)`, `Bezel Height (mm)`, `Border (mm)`, `Standoff (mm)`, `Cut Depth (mm)`, `Angle (°)`.
+- Define manifest parameter labels as **`Label (unit)`** (`(mm)` for all linear component parameters, `(°)` for angles, `(%)` for percentages).
+- `ui-manager.js` automatically strips the parenthetical unit from the displayed label and renders **two equal-sized editable pill inputs** (`mm` and `U`, with the unit suffix inside each box) for every linear slider. Grid/size sliders (`max >= 10 mm` and Host `U` sliders) snap in **`1/8 U` (`0.125 U`)** increments while fine fit/clearance sliders (`max < 10 mm`) keep fine `mm` slider steps.
 
 ---
 

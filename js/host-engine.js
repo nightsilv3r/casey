@@ -134,6 +134,40 @@ function getSphereCutSpec(host, radius) {
 }
 
 /**
+ * Compute Sphere Dome mating lip & groove geometry so Top Dome and Bottom Part
+ * share exact radial dimensions and clearance in both 'bottom' and 'top' lip modes.
+ */
+function getSphereLipSpec(host, radius, clampedWall) {
+  const { isDomeOnly, domeFloorY, baseR } = getSphereCutSpec(host, radius);
+  const clearance = THREE.MathUtils.clamp(host.lidClearance ?? 0.45, 0.05, 2.0);
+  const innerR = Math.max(4, radius - clampedWall);
+  const innerBaseR = Math.sqrt(Math.max(4, innerR * innerR - domeFloorY * domeFloorY));
+  const lipOnTop = (host.sphereLipOn || 'bottom') === 'top';
+  const lipOuterR = Math.max(3, innerBaseR - clearance);
+  const lipThick = Math.max(1.4, Math.min(2.0, clampedWall * 0.7));
+  const lipInnerR = Math.max(1.5, lipOuterR - lipThick);
+  const grooveOuterR = Math.min(baseR - 1.0, lipOuterR + clearance);
+  const grooveInnerR = Math.max(1.2, lipInnerR - clearance);
+  const lipH = isDomeOnly && lipOnTop ? 1.2 : 2.6;
+  const grooveDepth = 1.4;
+  return {
+    lipOnTop,
+    isDomeOnly,
+    domeFloorY,
+    baseR,
+    innerR,
+    innerBaseR,
+    clearance,
+    lipOuterR,
+    lipInnerR,
+    grooveOuterR,
+    grooveInnerR,
+    lipH,
+    grooveDepth,
+  };
+}
+
+/**
  * Compute auto-scaling 2D (x, z) positions for the 4 internal connection bosses
  * so BOTH Top Shell and Bottom Part bosses align concentrically AND stay strictly
  * inside the mating alignment lip (never colliding with the outer tub walls!).
@@ -159,9 +193,16 @@ function getScalingConnectorPositions(host, tokens, bossOuterR) {
   }
 
   // Circle & Sphere: 4 radial positions at 45° diagonals tucked strictly inside the alignment lip
-  const effectiveR = host.shape === 'sphere' ? getSphereCutSpec(host, radius).baseR : radius;
   const clampedWall = host.shape === 'sphere' ? Math.min(wall, radius / 4) : Math.min(wall, radius / 3);
-  const rInner = Math.max(bossOuterR + 1, effectiveR - clampedWall - clearance - bossOuterR);
+  let rInner;
+  if (host.shape === 'sphere') {
+    const lipSpec = getSphereLipSpec(host, radius, clampedWall);
+    rInner = lipSpec.lipOnTop
+      ? Math.max(bossOuterR + 1, lipSpec.grooveInnerR - bossOuterR - 0.3)
+      : Math.max(bossOuterR + 1, lipSpec.baseR - clampedWall - clearance - bossOuterR);
+  } else {
+    rInner = Math.max(bossOuterR + 1, radius - clampedWall - clearance - bossOuterR);
+  }
   return [45, 135, 225, 315].map((deg) => {
     const rad = THREE.MathUtils.degToRad(deg);
     return [Math.cos(rad) * rInner, Math.sin(rad) * rInner];
@@ -209,10 +250,13 @@ function buildBottomConnectorBoss(type, x, z, yBase, host) {
  * Watertight hollow Upper Dome / Hemisphere (Deckel) via LatheGeometry (closed pole at r = 0).
  * Starts at Y = domeFloorY (0 for Half-Sphere+, or higher for low-profile domes) up to Y = +radius.
  */
-function buildHollowUpperHemisphere(radius, wall, domeFloorY = 0) {
+function buildHollowUpperHemisphere(radius, wall, domeFloorY = 0, lipOpts = null) {
   const innerR = Math.max(4, radius - wall);
   const startA = Math.asin(THREE.MathUtils.clamp(domeFloorY / radius, 0, 0.85));
-  const innerStartA = Math.asin(THREE.MathUtils.clamp(domeFloorY / innerR, 0, 0.92));
+  const withLip = Boolean(lipOpts?.withLip);
+  const shelfH = withLip ? Math.min(1.6, Math.max(0.4, (innerR - domeFloorY) * 0.35)) : 0;
+  const innerFloorY = domeFloorY + shelfH;
+  const innerStartA = Math.asin(THREE.MathUtils.clamp(innerFloorY / innerR, 0, 0.92));
   const segs = 24;
   const pts = [];
 
@@ -227,6 +271,16 @@ function buildHollowUpperHemisphere(radius, wall, domeFloorY = 0) {
     const r = i === segs ? 0 : Math.cos(a) * innerR;
     const y = Math.sin(a) * innerR;
     pts.push(new THREE.Vector2(r, y));
+  }
+  if (withLip) {
+    const rInnerShelf = Math.cos(innerStartA) * innerR;
+    const lipOuterR = Math.max(2.5, Math.min(lipOpts.lipOuterR, Math.cos(startA) * radius - 0.8));
+    const lipInnerR = Math.max(1.2, Math.min(lipOpts.lipInnerR, rInnerShelf - 0.2, lipOuterR - 1.2));
+    const lipH = Math.max(0.8, lipOpts.lipH ?? 2.6);
+    pts.push(new THREE.Vector2(lipInnerR, innerFloorY));
+    pts.push(new THREE.Vector2(lipInnerR, domeFloorY - lipH));
+    pts.push(new THREE.Vector2(lipOuterR, domeFloorY - lipH));
+    pts.push(new THREE.Vector2(lipOuterR, domeFloorY));
   }
   pts.push(new THREE.Vector2(Math.cos(startA) * radius, domeFloorY));
 
@@ -255,14 +309,17 @@ function buildSolidSphere(radius, flatY) {
 /**
  * Watertight hollow Lower Hemisphere / Bowl (Boden) via LatheGeometry (for sphereHeightPct > 50%).
  */
-function buildHollowLowerHemisphere(radius, wall, flatBottomY) {
+function buildHollowLowerHemisphere(radius, wall, flatBottomY, lipOpts = null) {
   const innerR = Math.max(4, radius - wall);
-  const clearance = 0.25;
-  const lipOuterR = Math.max(3, innerR - clearance);
-  const lipInnerR = Math.max(1.5, lipOuterR - Math.max(1.4, wall * 0.65));
-  const lipH = 2.6;
+  const withLip = lipOpts?.withLip !== false;
+  const clearance = lipOpts?.clearance ?? 0.25;
+  const lipOuterR = lipOpts?.lipOuterR ?? Math.max(3, innerR - clearance);
+  const lipInnerR = lipOpts?.lipInnerR ?? Math.max(1.5, lipOuterR - Math.max(1.4, wall * 0.65));
+  const lipH = lipOpts?.lipH ?? 2.6;
   const clampedFlatY = THREE.MathUtils.clamp(flatBottomY, -radius, -wall - 2);
   const innerBottomY = Math.min(-wall, clampedFlatY + wall);
+  const shelfH = withLip ? Math.min(1.6, Math.max(0.4, -innerBottomY * 0.4)) : 0;
+  const innerTopY = -shelfH;
   const segs = 22;
   const pts = [];
 
@@ -274,17 +331,30 @@ function buildHollowLowerHemisphere(radius, wall, flatBottomY) {
     const y = Math.sin(a) * radius;
     pts.push(new THREE.Vector2(r, y));
   }
-  pts.push(new THREE.Vector2(lipOuterR, 0));
-  pts.push(new THREE.Vector2(lipOuterR, lipH));
-  pts.push(new THREE.Vector2(lipInnerR, lipH));
-  pts.push(new THREE.Vector2(lipInnerR, 0));
+  if (withLip) {
+    const innerTopAngle = Math.asin(THREE.MathUtils.clamp(innerTopY / innerR, -0.95, 0));
+    const rInnerShelf = Math.cos(innerTopAngle) * innerR;
+    const safeLipInnerR = Math.max(1.2, Math.min(lipInnerR, rInnerShelf - 0.2, lipOuterR - 1.2));
+    pts.push(new THREE.Vector2(lipOuterR, 0));
+    pts.push(new THREE.Vector2(lipOuterR, lipH));
+    pts.push(new THREE.Vector2(safeLipInnerR, lipH));
+    pts.push(new THREE.Vector2(safeLipInnerR, innerTopY));
 
-  const innerStartAngle = Math.asin(THREE.MathUtils.clamp(innerBottomY / innerR, -0.999, -0.05));
-  for (let i = segs; i >= 0; i--) {
-    const a = innerStartAngle + (i / segs) * (0 - innerStartAngle);
-    const r = Math.cos(a) * innerR;
-    const y = Math.sin(a) * innerR;
-    pts.push(new THREE.Vector2(r, y));
+    const innerStartAngle = Math.asin(THREE.MathUtils.clamp(innerBottomY / innerR, -0.999, -0.05));
+    for (let i = segs; i >= 0; i--) {
+      const a = innerStartAngle + (i / segs) * (innerTopAngle - innerStartAngle);
+      const r = Math.cos(a) * innerR;
+      const y = Math.sin(a) * innerR;
+      pts.push(new THREE.Vector2(r, y));
+    }
+  } else {
+    const innerStartAngle = Math.asin(THREE.MathUtils.clamp(innerBottomY / innerR, -0.999, -0.05));
+    for (let i = segs; i >= 0; i--) {
+      const a = innerStartAngle + (i / segs) * (0 - innerStartAngle);
+      const r = Math.cos(a) * innerR;
+      const y = Math.sin(a) * innerR;
+      pts.push(new THREE.Vector2(r, y));
+    }
   }
   pts.push(new THREE.Vector2(0, innerBottomY));
 
@@ -491,7 +561,20 @@ export function buildHostGeometry(host, tokens) {
 
     // Hollow Printable Upper Dome / Hemisphere Deckel
     const clampedWall = Math.min(wall, radius / 4);
-    const shell = buildHollowUpperHemisphere(radius, clampedWall, domeFloorY);
+    const lipSpec = getSphereLipSpec(host, radius, clampedWall);
+    const shell = buildHollowUpperHemisphere(
+      radius,
+      clampedWall,
+      domeFloorY,
+      lipSpec.lipOnTop
+        ? {
+            withLip: true,
+            lipOuterR: lipSpec.lipOuterR,
+            lipInnerR: lipSpec.lipInnerR,
+            lipH: lipSpec.lipH,
+          }
+        : null
+    );
     const geos = [shell];
     const cavities = [];
 
@@ -753,13 +836,24 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
   } else if (host.shape === 'sphere') {
     const clampedWall = Math.min(wall, radius / 4);
     const { flatY, isDomeOnly, baseR } = getSphereCutSpec(host, radius);
+    const lipSpec = getSphereLipSpec(host, radius, clampedWall);
 
     if (isDomeOnly) {
-      // Half-Sphere (<= 50%) Bottom Part = Flat Circular Lid with scaling alignment ring + 4 bosses!
+      // Half-Sphere (<= 50%) Bottom Part = Flat Circular Lid with either upward lip or recessed ring groove
       geos.push(makeCylinder(baseR, baseR, plateThick, 64, 0, 0, 0));
-      const lipOuter = Math.max(3, baseR - clampedWall - clearance);
-      const lipInner = Math.max(1.5, lipOuter - 2.0);
-      geos.push(makeRing(lipOuter, lipInner, 2.6, plateThick - 0.2));
+      if (lipSpec.lipOnTop) {
+        // Recessed ring groove carved into top of flat plate to receive the Top Dome's downward lip
+        cavities.push(
+          makeRing(
+            lipSpec.grooveOuterR,
+            lipSpec.grooveInnerR,
+            lipSpec.grooveDepth + 0.5,
+            plateThick - lipSpec.grooveDepth
+          )
+        );
+      } else {
+        geos.push(makeRing(lipSpec.lipOuterR, lipSpec.lipInnerR, 2.6, plateThick - 0.2));
+      }
 
       if (connType !== 'lip') {
         const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
@@ -772,7 +866,15 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
       }
     } else {
       // > 50% Sphere Bottom Part = Hollow Lower Bowl sliced flat at flatY
-      geos.push(buildHollowLowerHemisphere(radius, clampedWall, flatY));
+      geos.push(
+        buildHollowLowerHemisphere(radius, clampedWall, flatY, {
+          withLip: !lipSpec.lipOnTop,
+          clearance: lipSpec.clearance,
+          lipOuterR: lipSpec.lipOuterR,
+          lipInnerR: lipSpec.lipInnerR,
+          lipH: 2.6,
+        })
+      );
 
       if (connType !== 'lip') {
         const positions = getScalingConnectorPositions(host, tokens, bossOuterR);

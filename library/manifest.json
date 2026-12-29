@@ -136,13 +136,13 @@
       ],
       "params": [
         {
-          "id": "keyUnitsX",
-          "label": "Key Width (U)",
+          "id": "keyWidthMm",
+          "label": "Key Width (mm)",
           "type": "number",
-          "default": 1,
-          "min": 1,
-          "max": 3,
-          "step": 0.25
+          "default": 19.05,
+          "min": 19,
+          "max": 60,
+          "step": 0.5
         },
         {
           "id": "bezelHeight",
@@ -255,7 +255,7 @@
       "params": [
         {
           "id": "knobDiameter",
-          "label": "Knob Diameter (mm)",
+          "label": "Knob Dia (mm)",
           "type": "number",
           "default": 15,
           "min": 10,
@@ -377,7 +377,7 @@
       "params": [
         {
           "id": "knobDiameter",
-          "label": "Knob Diameter (mm)",
+          "label": "Knob Dia (mm)",
           "type": "number",
           "default": 15,
           "min": 10,
@@ -791,7 +791,7 @@
       "params": [
         {
           "id": "travelMm",
-          "label": "Travel Length (mm)",
+          "label": "Travel (mm)",
           "type": "number",
           "default": 45,
           "min": 20,
@@ -824,7 +824,7 @@
         },
         {
           "id": "clearance",
-          "label": "Ring Clearance (mm)",
+          "label": "Clearance (mm)",
           "type": "number",
           "default": 0.25,
           "min": 0,
@@ -1000,20 +1000,20 @@
       ],
       "params": [
         {
-          "id": "bezelHeight",
-          "label": "Bezel Height (mm)",
-          "type": "number",
-          "default": 0,
-          "min": 0,
-          "max": 8,
-          "step": 0.2
-        },
-        {
           "id": "borderWidth",
           "label": "Border (mm)",
           "type": "number",
           "default": 2.4,
           "min": 1.2,
+          "max": 8,
+          "step": 0.2
+        },
+        {
+          "id": "bezelHeight",
+          "label": "Bezel Height (mm)",
+          "type": "number",
+          "default": 0,
+          "min": 0,
           "max": 8,
           "step": 0.2
         }
@@ -1099,22 +1099,22 @@
       ],
       "params": [
         {
-          "id": "widthCm",
-          "label": "Width / Dia (cm)",
+          "id": "widthMm",
+          "label": "Width / Dia (mm)",
           "type": "number",
-          "default": 3.0,
-          "min": 1.0,
-          "max": 8.0,
-          "step": 0.5
+          "default": 30,
+          "min": 10,
+          "max": 80,
+          "step": 1
         },
         {
-          "id": "heightCm",
-          "label": "Height (cm)",
+          "id": "heightMm",
+          "label": "Height (mm)",
           "type": "number",
-          "default": 2.0,
-          "min": 1.0,
-          "max": 8.0,
-          "step": 0.5,
+          "default": 20,
+          "min": 10,
+          "max": 80,
+          "step": 1,
           "showWhen": {
             "shape": "rect"
           }
@@ -1217,6 +1217,21 @@
           ]
         },
         {
+          "id": "mountingHoles",
+          "label": "Screw Holes",
+          "type": "checkbox",
+          "default": true,
+          "showWhen": {
+            "board": [
+              "pico",
+              "nano",
+              "esp32",
+              "esp32_s3",
+              "uno_r3"
+            ]
+          }
+        },
+        {
           "id": "alignWithWall",
           "label": "Align to Wall",
           "type": "checkbox",
@@ -1272,21 +1287,6 @@
             "alignWithWall": true,
             "autoUsbCutout": true
           }
-        },
-        {
-          "id": "mountingHoles",
-          "label": "Screw Holes",
-          "type": "checkbox",
-          "default": true,
-          "showWhen": {
-            "board": [
-              "pico",
-              "nano",
-              "esp32",
-              "esp32_s3",
-              "uno_r3"
-            ]
-          }
         }
       ],
       "params": [
@@ -1301,7 +1301,7 @@
         },
         {
           "id": "usbHeightOffset",
-          "label": "USB Height Offset (mm)",
+          "label": "USB Offset (mm)",
           "type": "number",
           "default": 0,
           "min": -6,
@@ -1713,22 +1713,22 @@
       "variants": [],
       "params": [
         {
-          "id": "unitsX",
-          "label": "Width (U)",
+          "id": "widthMm",
+          "label": "Width (mm)",
           "type": "number",
-          "default": 1,
-          "min": 0.5,
-          "max": 4,
-          "step": 0.25
+          "default": 19.05,
+          "min": 5,
+          "max": 100,
+          "step": 0.5
         },
         {
-          "id": "unitsY",
-          "label": "Depth (U)",
+          "id": "depthMm",
+          "label": "Depth (mm)",
           "type": "number",
-          "default": 1,
-          "min": 0.5,
-          "max": 4,
-          "step": 0.25
+          "default": 19.05,
+          "min": 5,
+          "max": 100,
+          "step": 0.5
         },
         {
           "id": "heightMm",
@@ -1806,22 +1806,22 @@
       ],
       "params": [
         {
-          "id": "unitsX",
-          "label": "Width (U)",
+          "id": "widthMm",
+          "label": "Width (mm)",
           "type": "number",
-          "default": 3,
-          "min": 1,
-          "max": 10,
+          "default": 57.15,
+          "min": 15,
+          "max": 200,
           "step": 0.5
         },
         {
-          "id": "unitsY",
-          "label": "Depth (U)",
+          "id": "depthMm",
+          "label": "Depth (mm)",
           "type": "number",
-          "default": 1.5,
-          "min": 0.5,
-          "max": 4,
-          "step": 0.25
+          "default": 28.58,
+          "min": 10,
+          "max": 100,
+          "step": 0.5
         },
         {
           "id": "angleDeg",

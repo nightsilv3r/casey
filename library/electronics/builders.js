@@ -24,9 +24,11 @@ export function buildPerfboard(cfg, tokens = {}) {
   const standoffH = Math.max(0.5, cfg.params.standoffHeight ?? 3.5);
   const flushBool = Boolean(cfg.variants?.flushBool);
 
-  // Dimensions in cm (converted to mm), auto-filling maximum 2.54 mm pitch holes inside a clean 1.8 mm margin
-  const w = Math.max(10, Math.min(80, (cfg.params.widthCm ?? 3.0) * 10));
-  const d = isRound ? w : Math.max(10, Math.min(80, (cfg.params.heightCm ?? 2.0) * 10));
+  // Dimensions in mm (with legacy cm fallback), auto-filling maximum 2.54 mm pitch holes inside a clean 1.8 mm margin
+  const w = Math.max(10, Math.min(200, cfg.params.widthMm ?? (cfg.params.widthCm ?? 3.0) * 10));
+  const d = isRound
+    ? w
+    : Math.max(10, Math.min(200, cfg.params.heightMm ?? (cfg.params.heightCm ?? 2.0) * 10));
   const edgeMargin = 1.8;
   const cols = Math.max(2, Math.floor((w - edgeMargin * 2) / pitch) + 1);
   const rows = Math.max(2, Math.floor((d - edgeMargin * 2) / pitch) + 1);

@@ -18,8 +18,14 @@ export function buildBlankTile(cfg, tokens) {
   const h = cfg.params.heightMm ?? 4.0;
   const skirtDepth = Math.max(0.5, cfg.skirtDepth ?? 2.0);
   const gap = Math.max(0, tokens.gapMm ?? 0);
-  const w = Math.max(4, ux * tokens.unitMm + Math.max(0, ux - 1) * gap - 0.5);
-  const d = Math.max(4, uy * tokens.unitMm + Math.max(0, uy - 1) * gap - 0.5);
+  const w =
+    cfg.params.widthMm !== undefined
+      ? Math.max(4, cfg.params.widthMm - 0.5)
+      : Math.max(4, ux * tokens.unitMm + Math.max(0, ux - 1) * gap - 0.5);
+  const d =
+    cfg.params.depthMm !== undefined
+      ? Math.max(4, cfg.params.depthMm - 0.5)
+      : Math.max(4, uy * tokens.unitMm + Math.max(0, uy - 1) * gap - 0.5);
 
   const shape = roundedRectShape(w, d, 1.2);
   const tile = extrudeVertical(shape, h + skirtDepth, -skirtDepth, false);
@@ -51,8 +57,14 @@ export function buildAngledWedge(cfg, tokens) {
   const skirtDepth = Math.max(0, cfg.skirtDepth ?? 0.5);
   const gap = Math.max(0, tokens.gapMm ?? 0);
 
-  const w = Math.max(12, ux * tokens.unitMm + Math.max(0, ux - 1) * gap - 0.5);
-  const d = Math.max(12, uy * tokens.unitMm + Math.max(0, uy - 1) * gap - 0.5);
+  const w =
+    cfg.params.widthMm !== undefined
+      ? Math.max(12, cfg.params.widthMm - 0.5)
+      : Math.max(12, ux * tokens.unitMm + Math.max(0, ux - 1) * gap - 0.5);
+  const d =
+    cfg.params.depthMm !== undefined
+      ? Math.max(12, cfg.params.depthMm - 0.5)
+      : Math.max(12, uy * tokens.unitMm + Math.max(0, uy - 1) * gap - 0.5);
   const rise = Math.tan((angleDeg * Math.PI) / 180) * d;
   const backH = frontH + rise;
   const baseY = -skirtDepth;

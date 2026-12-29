@@ -346,6 +346,7 @@ async function init() {
       magnetPreset: '6x3',
       screwPreset: 'm3',
       sphereHeightPct: 50,
+      sphereLipOn: 'bottom',
       showTopShell: true,
       showBottomPlate: true,
       colorSlot: 1,
@@ -846,7 +847,7 @@ function generateRandomPad(ui, silent = false) {
             capIconStyle: padIconStyle,
             capIconColorSlot: isAccent ? 1 : 4,
           },
-          params: { keyUnitsX: 1, bezelHeight: 0 },
+          params: { keyWidthMm: 19.05, bezelHeight: 0 },
         }),
       };
     }
@@ -1101,7 +1102,7 @@ function generateRandomPad(ui, silent = false) {
                 capIconStyle: padIconStyle,
                 capIconColorSlot: 1,
               },
-              params: { keyUnitsX: 2, bezelHeight: 0 },
+              params: { keyWidthMm: 38.1, bezelHeight: 0 },
             }),
           };
         }),
@@ -1115,7 +1116,7 @@ function generateRandomPad(ui, silent = false) {
           config: baseCfg({
             colorSlot: 4,
             variants: { shape: pick(['rect', 'round']), flushBool: true },
-            params: { widthCm: 3.0, heightCm: 3.0, pitchMm: 2.54, holeDia: 1.4, thicknessMm: 2.0, standoffHeight: 3.5 },
+            params: { widthMm: 30, heightMm: 30, pitchMm: 2.54, holeDia: 1.4, thicknessMm: 2.0, standoffHeight: 3.5 },
           }),
         })),
     ].sort(() => Math.random() - 0.5);

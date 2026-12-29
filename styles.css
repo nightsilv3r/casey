@@ -2634,6 +2634,88 @@ html, body {
   font-size: 11px;
   font-weight: 500;
   color: var(--md-sys-color-on-surface-variant);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m3-slider-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.m3-slider-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  width: auto;
+  padding: 2px 7px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-surface-container-high);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  cursor: ns-resize !important;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.m3-slider-box:hover {
+  border-color: var(--md-sys-color-outline);
+}
+
+.m3-slider-box:focus-within,
+.m3-slider-box.scrubbing {
+  border-color: var(--md-sys-color-primary);
+}
+
+.m3-slider-box.scrubbing {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, var(--md-sys-color-surface-container-high));
+}
+
+.m3-slider-box input[type='number'] {
+  width: calc(var(--ch, 2) * 1ch + 2px);
+  min-width: 12px;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  color: var(--md-sys-color-on-surface) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  text-align: right;
+  cursor: ns-resize !important;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.m3-slider-box input[type='number']:focus {
+  outline: none;
+  cursor: text !important;
+}
+
+.m3-slider-box input[type='number']::-webkit-outer-spin-button,
+.m3-slider-box input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.m3-slider-box-unit {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface-variant);
+  user-select: none;
+  flex-shrink: 0;
+  opacity: 0.8;
+  cursor: ns-resize !important;
+}
+
+body.is-scrubbing,
+body.is-scrubbing * {
+  cursor: ns-resize !important;
 }
 
 .m3-slider-num {

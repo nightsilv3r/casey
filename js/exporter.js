@@ -223,8 +223,10 @@ function generatePartsReferenceMarkdown(zipFilename, items, stateInstances) {
     const p = inst.config?.params || {};
 
     if (id === 'mx_key') {
-      const u = p.keyUnitsX ?? 1;
-      addBom('Inputs', 'Cherry MX / Gateron / Kailh Switch', `14×14 mm snap-in socket (${u}U keycap)`, 1);
+      const unitMm = state.tokens?.unitMm || 19.05;
+      const wMm = p.keyWidthMm ?? (p.keyUnitsX ?? 1) * unitMm;
+      const u = Number((wMm / unitMm).toFixed(2));
+      addBom('Inputs', 'Cherry MX / Gateron / Kailh Switch', `14×14 mm snap-in socket (${Number(wMm.toFixed(1))} mm / ${u}U keycap)`, 1);
     } else if (id === 'rotary_encoder') {
       addBom('Inputs', 'EC11 Rotary Encoder', 'M7 bushing, 6 mm D-shaft (with push switch)', 1);
     } else if (id === 'rotary_poti') {
@@ -262,7 +264,9 @@ function generatePartsReferenceMarkdown(zipFilename, items, stateInstances) {
         addBom('Fasteners', `${m.screw} Screw (${m.name})`, '4 PCB standoff bosses', 4);
       }
     } else if (id === 'perfboard') {
-      const shape = v.shape === 'round' ? `Round Ø${p.widthCm ?? 3} cm` : `${p.widthCm ?? 3}×${p.heightCm ?? 2} cm`;
+      const wMm = p.widthMm ?? (p.widthCm ?? 3) * 10;
+      const hMm = p.heightMm ?? (p.heightCm ?? 2) * 10;
+      const shape = v.shape === 'round' ? `Round Ø${wMm} mm` : `${wMm}×${hMm} mm`;
       addBom('Electronics', `Perfboard / Solder Matrix (${p.pitchMm ?? 2.54} mm pitch)`, shape, 1);
     } else if (id === 'camera_module') {
       const c = camNames[v.model ?? 'esp32_cam'] || camNames.esp32_cam;

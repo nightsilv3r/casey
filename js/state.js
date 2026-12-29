@@ -43,6 +43,7 @@ export const state = {
     screwHeadDia: 6.0,      // Custom outer screw-head bool diameter (mm)
     screwHeadDepth: 2.8,    // Custom outer screw-head bool depth (mm)
     sphereHeightPct: 50, // 30% (low dome) -> 50% (Half-Sphere) -> 75% (3/4) -> 100% (Full Sphere)
+    sphereLipOn: 'bottom', // 'bottom' | 'top' (alignment lip on Bottom Part vs Upper Dome in Box Mode)
     showTopShell: true,
     showBottomPlate: true,
     colorSlot: 1,
@@ -102,8 +103,11 @@ export function getComponentFootprint(compId, cfg) {
   let [fx, fz] = def?.footprint ? [...def.footprint] : [1, 1];
   const p = cfg?.params || {};
 
-  if (compId === 'mx_key' && p.keyUnitsX !== undefined) {
-    fx = p.keyUnitsX;
+  if (compId === 'mx_key' && (p.keyWidthMm !== undefined || p.keyUnitsX !== undefined)) {
+    fx =
+      p.keyWidthMm !== undefined
+        ? Math.max(1, Math.round((p.keyWidthMm / state.tokens.unitMm) * 4) / 4)
+        : p.keyUnitsX;
     fz = 1;
   } else if (compId === 'tactile_button') {
     const sz = cfg?.variants?.buttonSize ?? 'tac_12x12';
@@ -116,13 +120,13 @@ export function getComponentFootprint(compId, cfg) {
     }
   } else if (compId === 'perfboard') {
     const isRound = (cfg?.variants?.shape ?? 'rect') === 'round';
-    const wMm = (p.widthCm ?? 3.0) * 10;
-    const dMm = isRound ? wMm : (p.heightCm ?? 2.0) * 10;
+    const wMm = p.widthMm ?? (p.widthCm ?? 3.0) * 10;
+    const dMm = isRound ? wMm : p.heightMm ?? (p.heightCm ?? 2.0) * 10;
     fx = Math.max(1, Math.round(wMm / state.tokens.unitMm));
     fz = Math.max(1, Math.round(dMm / state.tokens.unitMm));
   } else if (compId === 'blank_tile') {
-    fx = p.unitsX ?? 1;
-    fz = p.unitsY ?? 1;
+    fx = p.widthMm !== undefined ? Math.max(0.5, p.widthMm / state.tokens.unitMm) : p.unitsX ?? 1;
+    fz = p.depthMm !== undefined ? Math.max(0.5, p.depthMm / state.tokens.unitMm) : p.unitsY ?? 1;
   } else if (compId === 'tft_display') {
     const model = cfg?.variants?.model ?? 'ili9341_28';
     const map = {
@@ -134,8 +138,8 @@ export function getComponentFootprint(compId, cfg) {
     };
     [fx, fz] = map[model] || [4, 3];
   } else if (compId === 'angled_wedge') {
-    fx = p.unitsX ?? 3;
-    fz = p.unitsY ?? 1.5;
+    fx = p.widthMm !== undefined ? Math.max(0.5, p.widthMm / state.tokens.unitMm) : p.unitsX ?? 3;
+    fz = p.depthMm !== undefined ? Math.max(0.5, p.depthMm / state.tokens.unitMm) : p.unitsY ?? 1.5;
   } else if (compId === 'potentiometer' && p.travelMm !== undefined) {
     fx = 1;
     fz = Math.max(2, Math.round((p.travelMm + 14) / state.tokens.unitMm));
