@@ -117,6 +117,7 @@ export class UIManager {
       renderModeSelector: document.getElementById('render-mode-selector'),
       btnToggleGrid: document.getElementById('btn-toggle-grid'),
       btnToggleGridMm: document.getElementById('btn-toggle-grid-mm'),
+      btnMeasureTool: document.getElementById('btn-measure-tool'),
       placementBanner: document.getElementById('placement-banner'),
       placementName: document.getElementById('placement-name'),
       btnCancelPlace: document.getElementById('btn-cancel-place'),
@@ -1599,6 +1600,53 @@ export class UIManager {
       }
     }
 
+    // Native Gridfinity Base on the Host underside (Square, Circle, Cube, or cut-off Sphere Dome)
+    const canGridfinity = h.shape !== 'sphere' || (h.sphereHeightPct ?? 50) < 99.5;
+    if (canGridfinity) {
+      addCheckbox('Gridfinity Base', Boolean(h.gridfinityBase), (val) => {
+        h.gridfinityBase = val;
+        this._renderHostConfigurator();
+        onHostEdit();
+      });
+
+      if (h.gridfinityBase) {
+        const gfRow = document.createElement('div');
+        gfRow.className = 'param-row conn-toggle-row';
+        const gfLbl = document.createElement('label');
+        gfLbl.textContent = 'Gridfinity Holes';
+        const gfSeg = document.createElement('div');
+        gfSeg.className = 'segmented';
+        gfSeg.style.width = '100%';
+        gfSeg.style.display = 'grid';
+        gfSeg.style.gridTemplateColumns = '1fr 1fr 1fr';
+        const activeGfHoles = h.gridfinityHoles || 'magnets';
+        for (const opt of [
+          { value: 'magnets', label: '6×2 Mag' },
+          { value: 'magnets_m3', label: 'Mag + M3' },
+          { value: 'none', label: 'Solid' },
+        ]) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `seg-btn ${activeGfHoles === opt.value ? 'active' : ''}`;
+          b.textContent = opt.label;
+          b.addEventListener('click', () => {
+            if ((h.gridfinityHoles || 'magnets') === opt.value) return;
+            h.gridfinityHoles = opt.value;
+            this._renderHostConfigurator();
+            onHostEdit();
+          });
+          gfSeg.appendChild(b);
+        }
+        gfRow.append(gfLbl, gfSeg);
+        this.el.variantsContainer.appendChild(gfRow);
+
+        addCheckbox('Partial Cells', h.gridfinityPartial ?? true, (val) => {
+          h.gridfinityPartial = val;
+          onHostEdit();
+        });
+      }
+    }
+
     // Quick Action on active Host: "+ Add Magnet (Bool)" with matching Host magnet size
     if (!isDraft) {
       const addMagBtn = document.createElement('button');
@@ -2410,6 +2458,22 @@ return { host, tokens };`;
         state.showGridMm = !state.showGridMm;
         this.el.btnToggleGridMm.classList.toggle('active', state.showGrid && state.showGridMm);
         emit('grid-changed');
+      });
+    }
+
+    if (this.el.btnMeasureTool) {
+      this.el.btnMeasureTool.addEventListener('click', () => {
+        state.measureMode = !state.measureMode;
+        if (state.measureMode && state.placingMode) {
+          state.placingMode = false;
+          this.renderPlacementBanner();
+          emit('placing-changed');
+        }
+        this.el.btnMeasureTool.classList.toggle('active', state.measureMode);
+        emit('measure-changed');
+        if (state.measureMode) {
+          this.showToast('Ruler Tool: Click 2 points (snaps to corners, edges & grid) · Esc to exit');
+        }
       });
     }
 

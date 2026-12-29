@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { csgSubtract, csgUnion } from './csg-engine.js';
+import { csgIntersect, csgSubtract, csgUnion } from './csg-engine.js';
 import { getFilamentColor } from './state.js';
 import {
   extrudeVertical,
   makeBox,
   makeCylinder,
   makeRing,
+  makeTaperedRoundedBox,
   mergeNormalized,
   roundedRectShape,
 } from './geometry-utils.js';
@@ -144,7 +145,7 @@ function getSphereLipSpec(host, radius, clampedWall) {
   const innerBaseR = Math.sqrt(Math.max(4, innerR * innerR - domeFloorY * domeFloorY));
   const lipOnTop = (host.sphereLipOn || 'bottom') === 'top';
   const lipOuterR = Math.max(3, innerBaseR - clearance);
-  const lipThick = Math.max(1.4, Math.min(2.0, clampedWall * 0.7));
+  const lipThick = Math.max(1.2, Math.min(1.6, clampedWall * 0.55));
   const lipInnerR = Math.max(1.5, lipOuterR - lipThick);
   const grooveOuterR = Math.min(baseR - 1.0, lipOuterR + clearance);
   const grooveInnerR = Math.max(1.2, lipInnerR - clearance);
@@ -192,14 +193,12 @@ function getScalingConnectorPositions(host, tokens, bossOuterR) {
     ];
   }
 
-  // Circle & Sphere: 4 radial positions at 45° diagonals tucked strictly inside the alignment lip
+  // Circle & Sphere: 4 radial positions at 45° diagonals tucked tight against the inner wall
   const clampedWall = host.shape === 'sphere' ? Math.min(wall, radius / 4) : Math.min(wall, radius / 3);
   let rInner;
   if (host.shape === 'sphere') {
     const lipSpec = getSphereLipSpec(host, radius, clampedWall);
-    rInner = lipSpec.lipOnTop
-      ? Math.max(bossOuterR + 1, lipSpec.grooveInnerR - bossOuterR - 0.3)
-      : Math.max(bossOuterR + 1, lipSpec.baseR - clampedWall - clearance - bossOuterR);
+    rInner = Math.max(bossOuterR + 1, lipSpec.innerBaseR - clearance - bossOuterR);
   } else {
     rInner = Math.max(bossOuterR + 1, radius - clampedWall - clearance - bossOuterR);
   }
@@ -362,6 +361,103 @@ function buildHollowLowerHemisphere(radius, wall, flatBottomY, lipOpts = null) {
 }
 
 /**
+ * Build an official 42.0 mm Gridfinity stepped-chamfer base foot attached directly to the underside
+ * of any Host (Square, Circle, Cube, or cut-off Sphere Dome) at Y = bottomY (extending down to bottomY - 4.75 mm).
+ * Starts with complete 42 mm cells and optionally clips partial remainder cells to the exact Host contour!
+ */
+function buildHostGridfinityFoot(host, tokens, bottomY) {
+  if (!host.gridfinityBase) return null;
+  const { width, depth, radius } = getHostDimensions(host, tokens);
+  const pitch = 42.0;
+  const includePartial = host.gridfinityPartial ?? true;
+  const baseHoles = host.gridfinityHoles || 'magnets';
+
+  let isCircle = false;
+  let surfW = width;
+  let surfD = depth;
+  let surfCR = host.shape === 'square' ? Math.max(0.2, host.cornerRadius ?? 3.5) : 2.0;
+
+  if (host.shape === 'circle') {
+    isCircle = true;
+    surfW = radius * 2;
+    surfD = radius * 2;
+  } else if (host.shape === 'sphere') {
+    const { pct, flatY } = getSphereCutSpec(host, radius);
+    if (pct >= 99.5) return null; // Full uncut sphere has no flat bottom
+    const rCut = Math.sqrt(Math.max(4, radius * radius - flatY * flatY));
+    isCircle = true;
+    surfW = rCut * 2;
+    surfD = rCut * 2;
+  }
+
+  const cols = includePartial
+    ? Math.max(1, Math.min(12, Math.ceil(surfW / pitch)))
+    : Math.max(1, Math.min(12, Math.floor(surfW / pitch)));
+  const rows = includePartial
+    ? Math.max(1, Math.min(12, Math.ceil(surfD / pitch)))
+    : Math.max(1, Math.min(12, Math.floor(surfD / pitch)));
+
+  const anchorX = includePartial && cols > 1;
+  const anchorZ = includePartial && rows > 1;
+  const getCellCenter = (c, r) => [
+    anchorX ? -surfW / 2 + pitch / 2 + c * pitch : (c - (cols - 1) / 2) * pitch,
+    anchorZ ? -surfD / 2 + pitch / 2 + r * pitch : (r - (rows - 1) / 2) * pitch,
+  ];
+
+  const geos = [];
+  const cuts = [];
+  const overlap = 0.6; // Slight upward overlap into host floor for watertight Manifold union
+
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < rows; r++) {
+      const [cx, cz] = getCellCenter(c, r);
+      if (!includePartial && isCircle) {
+        const cornerDist = Math.hypot(Math.abs(cx) + pitch / 2, Math.abs(cz) + pitch / 2);
+        if (cornerDist > surfW / 2 + 0.5 && cols * rows > 1) continue;
+      }
+
+      // Official 3-tier Gridfinity stepped chamfer profile pointing downward from bottomY to bottomY - 4.75 mm
+      const pad = makeTaperedRoundedBox(41.5, 41.5, 41.5, 41.5, overlap + 0.15, bottomY - 0.15, 3.75);
+      const tier1 = makeTaperedRoundedBox(37.2, 37.2, 41.5, 41.5, 2.25, bottomY - 2.15, 1.6);
+      const tier2 = makeTaperedRoundedBox(37.2, 37.2, 37.2, 37.2, 1.9, bottomY - 3.95, 1.6);
+      const tier3 = makeTaperedRoundedBox(35.6, 35.6, 37.2, 37.2, 0.85, bottomY - 4.75, 1.0);
+      pad.translate(cx, 0, cz);
+      tier1.translate(cx, 0, cz);
+      tier2.translate(cx, 0, cz);
+      tier3.translate(cx, 0, cz);
+      geos.push(pad, tier1, tier2, tier3);
+
+      if (baseHoles !== 'none') {
+        for (const mx of [-13.0, 13.0]) {
+          for (const mz of [-13.0, 13.0]) {
+            // Standard 6×2 mm press-fit magnet pocket (Ø6.2 × 2.2 mm deep) facing downward
+            cuts.push(makeCylinder(3.1, 3.1, 2.6, 24, cx + mx, bottomY - 4.75 - 0.4, cz + mz));
+            if (baseHoles === 'magnets_m3') {
+              cuts.push(makeCylinder(1.6, 1.6, 4.4, 18, cx + mx, bottomY - 4.75 - 0.2, cz + mz));
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (geos.length === 0) return null;
+  let footGeo = csgUnionGeos(geos);
+  if (cuts.length > 0) {
+    footGeo = subtractHostCavities(footGeo, cuts);
+  }
+  if (includePartial) {
+    const clipH = 4.75 + overlap + 4.0;
+    const clipY = bottomY - 4.75 - 1.5;
+    const clipGeo = isCircle
+      ? makeCylinder(surfW / 2, surfW / 2, clipH, 64, 0, clipY, 0)
+      : extrudeVertical(roundedRectShape(surfW, surfD, surfCR), clipH, clipY, false);
+    footGeo = csgIntersect(footGeo, clipGeo);
+  }
+  return footGeo;
+}
+
+/**
  * Build the primary Host solid geometry (Deckel / Upper Housing in Box Mode, or Solid Plate/Host).
  * Top mounting surface is Y = 0 for flat hosts (Square/Circle).
  */
@@ -380,7 +476,9 @@ export function buildHostGeometry(host, tokens) {
     const cr = Math.max(0.2, host.cornerRadius ?? 3.5);
     const outerShape = roundedRectShape(width, depth, cr);
     if (!host.boxMode) {
-      return extrudeVertical(outerShape, thick, -thick, false);
+      const base = extrudeVertical(outerShape, thick, -thick, false);
+      const gf = buildHostGridfinityFoot(host, tokens, -thick);
+      return gf ? csgUnionGeos([base, gf]) : base;
     }
 
     const boxDepth = Math.max(thick + 4, host.depth);
@@ -440,7 +538,9 @@ export function buildHostGeometry(host, tokens) {
   if (host.shape === 'circle') {
     const r = radius;
     if (!host.boxMode) {
-      return makeCylinder(r, r, thick, 64, 0, -thick, 0);
+      const base = makeCylinder(r, r, thick, 64, 0, -thick, 0);
+      const gf = buildHostGridfinityFoot(host, tokens, -thick);
+      return gf ? csgUnionGeos([base, gf]) : base;
     }
 
     const boxDepth = Math.max(thick + 4, host.depth);
@@ -496,7 +596,9 @@ export function buildHostGeometry(host, tokens) {
 
   if (host.shape === 'cube') {
     if (!host.boxMode) {
-      return new THREE.BoxGeometry(width, cubeHeight, depth);
+      const base = new THREE.BoxGeometry(width, cubeHeight, depth);
+      const gf = buildHostGridfinityFoot(host, tokens, -cubeHeight / 2);
+      return gf ? csgUnionGeos([base, gf]) : base;
     }
 
     // Watertight 5-sided Cube Deckel = outer solid MINUS inner cavity
@@ -556,13 +658,15 @@ export function buildHostGeometry(host, tokens) {
   if (host.shape === 'sphere') {
     const { flatY, domeFloorY } = getSphereCutSpec(host, radius);
     if (!host.boxMode) {
-      return buildSolidSphere(radius, flatY);
+      const base = buildSolidSphere(radius, flatY);
+      const gf = buildHostGridfinityFoot(host, tokens, flatY);
+      return gf ? csgUnionGeos([base, gf]) : base;
     }
 
     // Hollow Printable Upper Dome / Hemisphere Deckel
     const clampedWall = Math.min(wall, radius / 4);
     const lipSpec = getSphereLipSpec(host, radius, clampedWall);
-    const shell = buildHollowUpperHemisphere(
+    let shell = buildHollowUpperHemisphere(
       radius,
       clampedWall,
       domeFloorY,
@@ -575,12 +679,31 @@ export function buildHostGeometry(host, tokens) {
           }
         : null
     );
+
+    const positions = connType !== 'lip' ? getScalingConnectorPositions(host, tokens, bossOuterR) : [];
+
+    // When Top Dome carries the downward lip, carve 4 generous radial cutouts (Auslässe) at the boss locations
+    // so the downward lip clears both the magnet/screw bosses and ribs effortlessly after FDM printing!
+    if (lipSpec.lipOnTop && positions.length > 0) {
+      const notchR = bossOuterR + clearance + 1.0;
+      const lipNotches = positions.map(([bx, bz]) =>
+        makeCylinder(notchR, notchR, lipSpec.lipH + 1.0, 24, bx, domeFloorY - lipSpec.lipH - 0.5, bz)
+      );
+      shell = subtractHostCavities(shell, lipNotches);
+    }
+
     const geos = [shell];
     const cavities = [];
 
-    if (connType !== 'lip') {
-      const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
-      const bBottom = domeFloorY + 0.2;
+    if (positions.length > 0) {
+      // For flat Bottom Plate (<= 50%), Bottom bosses rise above domeFloorY by pocketH (or 3.6mm for screws),
+      // so Top bosses start right above them to meet face-to-face instead of overlapping!
+      const bottomBossRise = lipSpec.isDomeOnly
+        ? connType === 'magnets'
+          ? magSpec.pocketH + 0.15
+          : 3.75
+        : 0.15;
+      const bBottom = domeFloorY + bottomBossRise;
       const innerR = Math.max(4, radius - clampedWall);
       const safeOuterR = Math.max(4, radius - 0.55);
       for (const [bx, bz] of positions) {
@@ -596,8 +719,8 @@ export function buildHostGeometry(host, tokens) {
         const boss = buildTopConnectorBoss(connType, bx, bz, bTop, bBottom, host);
         if (boss) geos.push(boss);
 
-        // Radial structural rib above the alignment lip zone (y >= domeFloorY + 2.8) fusing the boss solidly into the dome wall
-        const ribY0 = domeFloorY + 2.8;
+        // Radial structural rib fusing the boss solidly into the dome wall
+        const ribY0 = bBottom;
         const ribRTarget = Math.min(radius - clampedWall * 0.45, Math.sqrt(Math.max(0, safeOuterR * safeOuterR - ribY0 * ribY0)));
         const ribLen = Math.max(0, ribRTarget - rBoss);
         const ribH = Math.max(2.0, bTop - ribY0);
@@ -837,26 +960,43 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
     const clampedWall = Math.min(wall, radius / 4);
     const { flatY, isDomeOnly, baseR } = getSphereCutSpec(host, radius);
     const lipSpec = getSphereLipSpec(host, radius, clampedWall);
+    const positions = connType !== 'lip' ? getScalingConnectorPositions(host, tokens, bossOuterR) : [];
 
     if (isDomeOnly) {
       // Half-Sphere (<= 50%) Bottom Part = Flat Circular Lid with either upward lip or recessed ring groove
-      geos.push(makeCylinder(baseR, baseR, plateThick, 64, 0, 0, 0));
+      let baseDisc = makeCylinder(baseR, baseR, plateThick, 64, 0, 0, 0);
       if (lipSpec.lipOnTop) {
-        // Recessed ring groove carved into top of flat plate to receive the Top Dome's downward lip
-        cavities.push(
-          makeRing(
-            lipSpec.grooveOuterR,
-            lipSpec.grooveInnerR,
-            lipSpec.grooveDepth + 0.5,
-            plateThick - lipSpec.grooveDepth
-          )
+        // Recessed ring groove carved into top of flat plate (notched around the 4 boss positions)
+        let grooveRing = makeRing(
+          lipSpec.grooveOuterR,
+          lipSpec.grooveInnerR,
+          lipSpec.grooveDepth + 0.5,
+          plateThick - lipSpec.grooveDepth
         );
+        if (positions.length > 0) {
+          const bossMaskR = bossOuterR + clearance + 0.6;
+          const masks = positions.map(([bx, bz]) =>
+            makeCylinder(bossMaskR, bossMaskR, lipSpec.grooveDepth + 1.5, 24, bx, plateThick - lipSpec.grooveDepth - 0.5, bz)
+          );
+          grooveRing = subtractHostCavities(grooveRing, masks);
+        }
+        baseDisc = subtractHostCavities(baseDisc, [grooveRing]);
+        geos.push(baseDisc);
       } else {
-        geos.push(makeRing(lipSpec.lipOuterR, lipSpec.lipInnerR, 2.6, plateThick - 0.2));
+        geos.push(baseDisc);
+        // Upward alignment ring with 4 generous cutouts (Auslässe) around the magnet/screw bosses
+        let lipRing = makeRing(lipSpec.lipOuterR, lipSpec.lipInnerR, 2.6, plateThick - 0.2);
+        if (positions.length > 0) {
+          const notchR = bossOuterR + clearance + 1.0;
+          const notches = positions.map(([bx, bz]) =>
+            makeCylinder(notchR, notchR, 3.4, 24, bx, plateThick - 0.5, bz)
+          );
+          lipRing = subtractHostCavities(lipRing, notches);
+        }
+        geos.push(lipRing);
       }
 
-      if (connType !== 'lip') {
-        const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
+      if (positions.length > 0) {
         for (const [bx, bz] of positions) {
           const boss = buildBottomConnectorBoss(connType, bx, bz, plateThick, host);
           if (boss) geos.push(boss);
@@ -866,24 +1006,96 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
       }
     } else {
       // > 50% Sphere Bottom Part = Hollow Lower Bowl sliced flat at flatY
-      geos.push(
-        buildHollowLowerHemisphere(radius, clampedWall, flatY, {
-          withLip: !lipSpec.lipOnTop,
-          clearance: lipSpec.clearance,
-          lipOuterR: lipSpec.lipOuterR,
-          lipInnerR: lipSpec.lipInnerR,
-          lipH: 2.6,
-        })
-      );
+      let lowerBowl = buildHollowLowerHemisphere(radius, clampedWall, flatY, {
+        withLip: !lipSpec.lipOnTop,
+        clearance: lipSpec.clearance,
+        lipOuterR: lipSpec.lipOuterR,
+        lipInnerR: lipSpec.lipInnerR,
+        lipH: 2.6,
+      });
 
-      if (connType !== 'lip') {
-        const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
-        const sphereBossY = -(magSpec.pocketH + 0.2);
+      // When Lower Bowl carries the upward lip, carve 4 generous cutouts (Auslässe) at the boss locations
+      // so the upward lip clears both the magnet/screw bosses and ribs effortlessly after FDM printing!
+      if (!lipSpec.lipOnTop && positions.length > 0) {
+        const notchR = bossOuterR + clearance + 1.0;
+        const lipNotches = positions.map(([bx, bz]) =>
+          makeCylinder(notchR, notchR, 3.4, 24, bx, -0.2, bz)
+        );
+        lowerBowl = subtractHostCavities(lowerBowl, lipNotches);
+      }
+      geos.push(lowerBowl);
+
+      if (positions.length > 0) {
+        // Mirror the Top Dome's boss + radial structural rib onto the Lower Bowl so bosses fuse solidly into the curved wall!
+        const clampedFlatY = THREE.MathUtils.clamp(flatY, -radius, -clampedWall - 2);
+        const innerR = Math.max(4, radius - clampedWall);
+        const safeOuterR = Math.max(4, radius - 0.55);
+        const bTop = -0.15;
         for (const [bx, bz] of positions) {
-          const boss = buildBottomConnectorBoss(connType, bx, bz, sphereBossY, host);
-          if (boss) geos.push(boss);
-          const cav = buildBottomConnectorCavity(connType, bx, bz, sphereBossY, host);
-          if (cav) cavities.push(cav);
+          const rBoss = Math.hypot(bx, bz);
+          const rEdge = rBoss + bossOuterR;
+          const yInnerCenter = -Math.sqrt(Math.max(0, innerR * innerR - rBoss * rBoss));
+          const yOuterSafe =
+            rEdge < safeOuterR
+              ? -Math.sqrt(Math.max(0, safeOuterR * safeOuterR - rEdge * rEdge))
+              : bTop - 4.5;
+          const bBottom = Math.min(
+            bTop - 4.5,
+            Math.max(clampedFlatY + 0.55, yOuterSafe, yInnerCenter - clampedWall * 0.55)
+          );
+          const bossH = Math.max(4.5, bTop - bBottom);
+          geos.push(makeCylinder(bossOuterR, bossOuterR, bossH, 24, bx, bBottom, bz));
+
+          // Radial structural rib fusing the bottom boss solidly into the curved lower bowl wall
+          const ribRTarget = Math.min(
+            radius - clampedWall * 0.45,
+            Math.sqrt(Math.max(0, safeOuterR * safeOuterR - bTop * bTop))
+          );
+          const ribLen = Math.max(0, ribRTarget - rBoss);
+          if (ribLen > 0.2 && bossH > 1.0) {
+            const ang = Math.atan2(bz, bx);
+            const rib = makeBox(ribLen + bossOuterR * 0.6, bossH, bossOuterR * 1.35, 0, bBottom, 0);
+            rib.translate((ribLen - bossOuterR * 0.3) / 2, 0, 0);
+            rib.rotateY(-ang);
+            rib.translate(bx, 0, bz);
+            geos.push(rib);
+          }
+
+          if (connType === 'magnets') {
+            const h = Math.min(magSpec.pocketH, bossH - 1.0);
+            cavities.push(
+              makeCylinder(magSpec.pocketR, magSpec.pocketR, h + 1.0, 24, bx, bTop - h, bz)
+            );
+          } else if (connType === 'screws') {
+            const yOuterBot = Math.max(
+              clampedFlatY,
+              -Math.sqrt(Math.max(0, radius * radius - rBoss * rBoss))
+            );
+            const boreH = bTop - yOuterBot + 3.0;
+            const bore = makeCylinder(
+              screwSpec.clearR,
+              screwSpec.clearR,
+              boreH,
+              24,
+              bx,
+              yOuterBot - 1.5,
+              bz
+            );
+            if (screwSpec.counterbore) {
+              const cb = makeCylinder(
+                screwSpec.headR,
+                screwSpec.headR,
+                screwSpec.headDepth + 2.0,
+                24,
+                bx,
+                yOuterBot - 1.5,
+                bz
+              );
+              cavities.push(csgUnionGeos([bore, cb]));
+            } else {
+              cavities.push(bore);
+            }
+          }
         }
       }
     }
@@ -909,6 +1121,20 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
         makeCylinder(magR + 0.1, magR + 0.1, magH + 2.0, 24, inst.position[0], plateThick, inst.position[2])
       );
     }
+  }
+
+  // Optional native Gridfinity Base attached directly to the underside of the Bottom Part
+  if (host.gridfinityBase) {
+    let gfBottomY = 0;
+    if (host.shape === 'sphere') {
+      const { flatY, isDomeOnly } = getSphereCutSpec(host, radius);
+      if (!isDomeOnly) {
+        const clampedWall = Math.min(wall, radius / 4);
+        gfBottomY = THREE.MathUtils.clamp(flatY, -radius, -clampedWall - 2);
+      }
+    }
+    const gf = buildHostGridfinityFoot(host, tokens, gfBottomY);
+    if (gf) geos.push(gf);
   }
 
   return geos.length > 0 ? subtractHostCavities(csgUnionGeos(geos), cavities) : null;
@@ -1274,14 +1500,51 @@ export function createHostGridHelper(host, tokens, options = {}) {
           }
         }
       }
+
+      // For >50% cut-off Sphere Lower Bowl, also draw grid on the flat inside floor & flat outer bottom!
+      if (host.boxMode && spherePart === 'bottom' && pct < 99.5) {
+        const clampedFlatY = THREE.MathUtils.clamp(flatY, -radius, -clampedWall - 2);
+        const innerBottomY = Math.min(-clampedWall, clampedFlatY + clampedWall);
+        const innerR = Math.max(4, radius - clampedWall);
+        const rOutFloor = Math.sqrt(Math.max(4, radius * radius - clampedFlatY * clampedFlatY));
+        const rInFloor = Math.sqrt(Math.max(2, innerR * innerR - innerBottomY * innerBottomY));
+        const floorSpecs = [
+          { y: innerBottomY + eps, limR: rInFloor },
+          { y: clampedFlatY - eps, limR: rOutFloor },
+        ];
+        for (const { y, limR } of floorSpecs) {
+          const halfCells = Math.ceil(limR / u) + 1;
+          const minCoord = -(halfCells - 0.5) * u;
+          const totalSteps = (halfCells * 2 - 1) * subDivs;
+          for (let i = 0; i <= totalSteps; i++) {
+            const x = minCoord + i * step;
+            if (Math.abs(x) >= limR) continue;
+            const isMajor = i % subDivs === 0;
+            const zLim = Math.sqrt(limR * limR - x * x);
+            (isMajor ? majorPts : minorPts).push(x, y, -zLim, x, y, zLim);
+          }
+          for (let j = 0; j <= totalSteps; j++) {
+            const z = minCoord + j * step;
+            if (Math.abs(z) >= limR) continue;
+            const isMajor = j % subDivs === 0;
+            const xLim = Math.sqrt(limR * limR - z * z);
+            (isMajor ? majorPts : minorPts).push(-xLim, y, z, xLim, y, z);
+          }
+        }
+      }
     }
   } else if (host.shape === 'square') {
     const halfGridW = (host.cols * u) / 2;
     const halfGridD = (host.rows * u) / 2;
     const totalX = Math.floor(host.cols * subDivs + 1e-6);
     const totalZ = Math.floor(host.rows * subDivs + 1e-6);
+    const thick = Math.max(1.5, host.thickness);
+    const wall = Math.max(1.2, host.wall);
+    const clampedWall = Math.min(wall, Math.min(width, depth) / 4);
+    const innerHalfW = Math.max(2, width / 2 - clampedWall - eps);
+    const innerHalfD = Math.max(2, depth / 2 - clampedWall - eps);
 
-    // Top face grid (+ optional underside face grid at bottomY - eps)
+    // Top face grid (+ underside face grid, or inner ceiling grid when High Walls On = Top Shell)
     const sqYPlanes = bottomY !== null ? [eps, bottomY - eps] : [eps];
     for (const py of sqYPlanes) {
       for (let i = 0; i <= totalX; i++) {
@@ -1302,9 +1565,27 @@ export function createHostGridHelper(host, tokens, options = {}) {
       }
     }
 
-    // Side-wall placing grids when Box Mode is active (frames the exact usable hollow wall)
+    // Inner ceiling grid for hollow Top Shell (High Walls On = Top Shell)
+    if (host.boxMode && bottomY === null) {
+      const ceilY = -thick - eps;
+      const gxLim = Math.min(halfGridW, innerHalfW);
+      const gzLim = Math.min(halfGridD, innerHalfD);
+      for (let i = 0; i <= totalX; i++) {
+        const x = -halfGridW + i * step;
+        if (Math.abs(x) > gxLim + 0.05) continue;
+        const isMajor = i % subDivs === 0;
+        (isMajor ? majorPts : minorPts).push(x, ceilY, -gzLim, x, ceilY, gzLim);
+      }
+      for (let j = 0; j <= totalZ; j++) {
+        const z = -halfGridD + j * step;
+        if (Math.abs(z) > gzLim + 0.05) continue;
+        const isMajor = j % subDivs === 0;
+        (isMajor ? majorPts : minorPts).push(-gxLim, ceilY, z, gxLim, ceilY, z);
+      }
+    }
+
+    // Side-wall placing grids when Box Mode is active (BOTH outside AND inside of all 4 walls!)
     if (includeSides && host.boxMode) {
-      const thick = Math.max(1.5, host.thickness);
       const boxDepth = Math.max(thick + 4, host.depth);
       const yTop = sideRange ? sideRange[1] : -thick;
       const yBot = sideRange ? sideRange[0] : -boxDepth;
@@ -1320,35 +1601,47 @@ export function createHostGridHelper(host, tokens, options = {}) {
         yLevels.push({ y, isMajor });
       }
 
-      // Front (+Z) & Back (-Z) walls
+      // Front (+Z) & Back (-Z) walls — both outer & inner faces
       for (const sgn of [-1, 1]) {
-        const wz = sgn * (halfD + eps);
-        for (let i = 0; i <= totalX; i++) {
-          const x = -halfGridW + i * step;
-          const isMajor = i % subDivs === 0;
-          (isMajor ? majorPts : minorPts).push(x, yBot, wz, x, yTop, wz);
-        }
-        if (Math.abs(-halfGridW + totalX * step - halfGridW) > 0.05) {
-          majorPts.push(halfGridW, yBot, wz, halfGridW, yTop, wz);
-        }
-        for (const { y, isMajor } of yLevels) {
-          (isMajor ? majorPts : minorPts).push(-halfGridW, y, wz, halfGridW, y, wz);
+        const wallZPlanes = [
+          { wz: sgn * (halfD + eps), xLim: halfGridW },
+          { wz: sgn * innerHalfD, xLim: Math.min(halfGridW, innerHalfW) },
+        ];
+        for (const { wz, xLim } of wallZPlanes) {
+          for (let i = 0; i <= totalX; i++) {
+            const x = -halfGridW + i * step;
+            if (Math.abs(x) > xLim + 0.05) continue;
+            const isMajor = i % subDivs === 0;
+            (isMajor ? majorPts : minorPts).push(x, yBot, wz, x, yTop, wz);
+          }
+          if (Math.abs(-halfGridW + totalX * step - halfGridW) > 0.05 && halfGridW <= xLim + 0.05) {
+            majorPts.push(halfGridW, yBot, wz, halfGridW, yTop, wz);
+          }
+          for (const { y, isMajor } of yLevels) {
+            (isMajor ? majorPts : minorPts).push(-xLim, y, wz, xLim, y, wz);
+          }
         }
       }
 
-      // Left (-X) & Right (+X) walls
+      // Left (-X) & Right (+X) walls — both outer & inner faces
       for (const sgn of [-1, 1]) {
-        const wx = sgn * (halfW + eps);
-        for (let j = 0; j <= totalZ; j++) {
-          const z = -halfGridD + j * step;
-          const isMajor = j % subDivs === 0;
-          (isMajor ? majorPts : minorPts).push(wx, yBot, z, wx, yTop, z);
-        }
-        if (Math.abs(-halfGridD + totalZ * step - halfGridD) > 0.05) {
-          majorPts.push(wx, yBot, halfGridD, wx, yTop, halfGridD);
-        }
-        for (const { y, isMajor } of yLevels) {
-          (isMajor ? majorPts : minorPts).push(wx, y, -halfGridD, wx, y, halfGridD);
+        const wallXPlanes = [
+          { wx: sgn * (halfW + eps), zLim: halfGridD },
+          { wx: sgn * innerHalfW, zLim: Math.min(halfGridD, innerHalfD) },
+        ];
+        for (const { wx, zLim } of wallXPlanes) {
+          for (let j = 0; j <= totalZ; j++) {
+            const z = -halfGridD + j * step;
+            if (Math.abs(z) > zLim + 0.05) continue;
+            const isMajor = j % subDivs === 0;
+            (isMajor ? majorPts : minorPts).push(wx, yBot, z, wx, yTop, z);
+          }
+          if (Math.abs(-halfGridD + totalZ * step - halfGridD) > 0.05 && halfGridD <= zLim + 0.05) {
+            majorPts.push(wx, yBot, halfGridD, wx, yTop, halfGridD);
+          }
+          for (const { y, isMajor } of yLevels) {
+            (isMajor ? majorPts : minorPts).push(wx, y, -zLim, wx, y, zLim);
+          }
         }
       }
     }
@@ -1358,50 +1651,66 @@ export function createHostGridHelper(host, tokens, options = {}) {
     const halfCells = Math.ceil(radius / u) + 1;
     const minCoord = -(halfCells - 0.5) * u;
     const totalSteps = (halfCells * 2 - 1) * subDivs;
+    const thick = Math.max(1.5, host.thickness);
+    const clampedWall = Math.min(Math.max(1.2, host.wall), radius / 3);
+    const innerR = Math.max(2, radius - clampedWall);
 
-    const circYPlanes = bottomY !== null ? [eps, bottomY - eps] : [eps];
-    for (const py of circYPlanes) {
+    const circYPlanes =
+      bottomY !== null
+        ? [
+            { py: eps, limR: radius },
+            { py: bottomY - eps, limR: radius },
+          ]
+        : host.boxMode
+        ? [
+            { py: eps, limR: radius },
+            { py: -thick - eps, limR: innerR },
+          ]
+        : [{ py: eps, limR: radius }];
+
+    for (const { py, limR } of circYPlanes) {
       for (let i = 0; i <= totalSteps; i++) {
         const x = minCoord + i * step;
-        if (Math.abs(x) >= radius) continue;
+        if (Math.abs(x) >= limR) continue;
         const isMajor = i % subDivs === 0;
-        const zLim = Math.sqrt(radius * radius - x * x);
+        const zLim = Math.sqrt(limR * limR - x * x);
         (isMajor ? majorPts : minorPts).push(x, py, -zLim, x, py, zLim);
       }
       for (let j = 0; j <= totalSteps; j++) {
         const z = minCoord + j * step;
-        if (Math.abs(z) >= radius) continue;
+        if (Math.abs(z) >= limR) continue;
         const isMajor = j % subDivs === 0;
-        const xLim = Math.sqrt(radius * radius - z * z);
+        const xLim = Math.sqrt(limR * limR - z * z);
         (isMajor ? majorPts : minorPts).push(-xLim, py, z, xLim, py, z);
       }
     }
 
-    // Cylindrical side-wall placing grid in Box Mode
+    // Cylindrical side-wall placing grid in Box Mode (BOTH outer & inner cylindrical wall!)
     if (includeSides && host.boxMode) {
-      const thick = Math.max(1.5, host.thickness);
       const boxDepth = Math.max(thick + 4, host.depth);
       const yBot = sideRange ? sideRange[0] : -boxDepth;
-      const yTop = sideRange ? sideRange[1] : 0;
+      const yTop = sideRange ? sideRange[1] : -thick;
       const wallCenterY = (yBot + yTop) / 2;
-      const rOut = radius + eps;
+      const wallRadii = [radius + eps, Math.max(2, innerR - eps)];
       const radialCount = Math.max(8, Math.round(16 / tokens.snapFraction));
-      for (let i = 0; i < radialCount; i++) {
-        const a = (i / radialCount) * Math.PI * 2;
-        const isMajor = i % Math.max(1, Math.round(radialCount / 8)) === 0;
-        const cx = Math.cos(a) * rOut;
-        const cz = Math.sin(a) * rOut;
-        (isMajor ? majorPts : minorPts).push(cx, yBot, cz, cx, yTop, cz);
-      }
-      // Centerline ring around cylindrical wall
       const ringSegs = 48;
-      for (let i = 0; i < ringSegs; i++) {
-        const a0 = (i / ringSegs) * Math.PI * 2;
-        const a1 = ((i + 1) / ringSegs) * Math.PI * 2;
-        majorPts.push(
-          Math.cos(a0) * rOut, wallCenterY, Math.sin(a0) * rOut,
-          Math.cos(a1) * rOut, wallCenterY, Math.sin(a1) * rOut
-        );
+      for (const wr of wallRadii) {
+        for (let i = 0; i < radialCount; i++) {
+          const a = (i / radialCount) * Math.PI * 2;
+          const isMajor = i % Math.max(1, Math.round(radialCount / 8)) === 0;
+          const cx = Math.cos(a) * wr;
+          const cz = Math.sin(a) * wr;
+          (isMajor ? majorPts : minorPts).push(cx, yBot, cz, cx, yTop, cz);
+        }
+        // Centerline ring around cylindrical wall
+        for (let i = 0; i < ringSegs; i++) {
+          const a0 = (i / ringSegs) * Math.PI * 2;
+          const a1 = ((i + 1) / ringSegs) * Math.PI * 2;
+          majorPts.push(
+            Math.cos(a0) * wr, wallCenterY, Math.sin(a0) * wr,
+            Math.cos(a1) * wr, wallCenterY, Math.sin(a1) * wr
+          );
+        }
       }
     }
   } else if (host.shape === 'cube') {
@@ -1439,7 +1748,11 @@ export function createHostGridHelper(host, tokens, options = {}) {
       }
     };
 
-    // Top (+Y) & Bottom (-Y) faces: cols × rows
+    // Top (+Y) & Bottom (-Y) / Inner Ceiling faces: cols × rows
+    const thick = Math.max(1.5, host.thickness);
+    const clampedWall = Math.min(Math.max(1.2, host.wall), Math.min(width, depth) / 4);
+    const innerHalfW = Math.max(2, halfW - clampedWall - eps);
+    const innerHalfD = Math.max(2, halfD - clampedWall - eps);
     const ty = halfH + eps;
     drawRectGrid(totalX, totalZ, halfGridW, halfGridD, (maj, x0, z0, x1, z1) => {
       (maj ? majorPts : minorPts).push(x0, ty, z0, x1, ty, z1);
@@ -1454,9 +1767,25 @@ export function createHostGridHelper(host, tokens, options = {}) {
       drawRectGrid(totalX, totalZ, halfGridW, halfGridD, (maj, x0, z0, x1, z1) => {
         (maj ? majorPts : minorPts).push(x0, by, z0, x1, by, z1);
       });
+    } else {
+      // Inner ceiling of hollow Cube Top Shell
+      const ceilY = halfH - thick - eps;
+      const gxLim = Math.min(halfGridW, innerHalfW);
+      const gzLim = Math.min(halfGridD, innerHalfD);
+      for (let i = 0; i <= totalX; i++) {
+        const x = -halfGridW + i * step;
+        if (Math.abs(x) > gxLim + 0.05) continue;
+        (i % subDivs === 0 ? majorPts : minorPts).push(x, ceilY, -gzLim, x, ceilY, gzLim);
+      }
+      for (let j = 0; j <= totalZ; j++) {
+        const z = -halfGridD + j * step;
+        if (Math.abs(z) > gzLim + 0.05) continue;
+        (j % subDivs === 0 ? majorPts : minorPts).push(-gxLim, ceilY, z, gxLim, ceilY, z);
+      }
     }
 
     // All 4 Side faces covered completely: Front/Back (cols × heightU) & Left/Right (rows × heightU)
+    // Plus inner side wall grids when Box Mode is active!
     if (includeSides) {
       for (const sgn of [-1, 1]) {
         const wz = sgn * (halfD + eps);
@@ -1467,6 +1796,36 @@ export function createHostGridHelper(host, tokens, options = {}) {
         drawRectGrid(totalZ, totalY, halfGridD, halfGridH, (maj, z0, y0, z1, y1) => {
           (maj ? majorPts : minorPts).push(wx, y0, z0, wx, y1, z1);
         });
+
+        if (host.boxMode) {
+          const iWz = sgn * innerHalfD;
+          const gxLim = Math.min(halfGridW, innerHalfW);
+          const gyTop = Math.min(halfGridH, halfH - thick - eps);
+          const gyBot = -halfGridH;
+          for (let i = 0; i <= totalX; i++) {
+            const x = -halfGridW + i * step;
+            if (Math.abs(x) > gxLim + 0.05) continue;
+            (i % subDivs === 0 ? majorPts : minorPts).push(x, gyBot, iWz, x, gyTop, iWz);
+          }
+          for (let k = 0; k <= totalY; k++) {
+            const y = -halfGridH + k * step;
+            if (y > gyTop + 0.05) continue;
+            (k % subDivs === 0 ? majorPts : minorPts).push(-gxLim, y, iWz, gxLim, y, iWz);
+          }
+
+          const iWx = sgn * innerHalfW;
+          const gzLim = Math.min(halfGridD, innerHalfD);
+          for (let j = 0; j <= totalZ; j++) {
+            const z = -halfGridD + j * step;
+            if (Math.abs(z) > gzLim + 0.05) continue;
+            (j % subDivs === 0 ? majorPts : minorPts).push(iWx, gyBot, z, iWx, gyTop, z);
+          }
+          for (let k = 0; k <= totalY; k++) {
+            const y = -halfGridH + k * step;
+            if (y > gyTop + 0.05) continue;
+            (k % subDivs === 0 ? majorPts : minorPts).push(iWx, y, -gzLim, iWx, y, gzLim);
+          }
+        }
       }
     }
   }
@@ -1528,12 +1887,18 @@ export function createHostGridHelper(host, tokens, options = {}) {
     addThickGridBars(majorPts, 0.36, 0x161b1b, 0.72);
   }
 
-  // Optional crisp millimeter ruler labels along the front (+Z) & left (-X) edges of the Top Shell
-  // Shown strictly on the 1 and 1/2 U steps (never cluttering 1/4 or 1/8 sub-lines!)
-  if (showMmLabels && (host.shape === 'square' || host.shape === 'cube' || host.shape === 'circle')) {
+  // Optional L-shaped XY coordinate ruler next to each surface (same adaptive color as grid lines!)
+  // Shown on 1 and 1/2 U steps for ALL 4 host shapes (Square, Cube, Circle, and Sphere Dome!)
+  if (showMmLabels) {
     const labelSubDivs = tokens.snapFraction >= 0.75 ? 1 : 2; // 1 step -> every 1U; 1/2, 1/4, 1/8 -> every 1/2U
     const labelStep = u / labelSubDivs;
     const topY = host.shape === 'cube' ? cubeHeight / 2 + 0.18 : 0.18;
+    const lblMajorHex = lum < 0.14 ? '#d8e4d8' : '#161b1b';
+    const lblMinorHex = lum < 0.14 ? '#b3c1bb' : '#222929';
+    const axisHex = lum < 0.14 ? 0xd8e4d8 : 0x161b1b;
+    const lblMajorOp = lum < 0.14 ? 0.88 : 0.90;
+    const lblMinorOp = lum < 0.14 ? 0.56 : 0.62;
+    const rulerPts = [];
 
     const fmtMm = (v, isLast = false) => {
       const rounded = Math.round(v * 10) / 10;
@@ -1544,28 +1909,28 @@ export function createHostGridHelper(host, tokens, options = {}) {
     const addMmLabel = (text, x, y, z, isMajor, rotX = -Math.PI / 2, rotY = 0) => {
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
-      const fontPx = isMajor ? 36 : 28;
+      const fontPx = isMajor ? 34 : 26;
       ctx.font = `700 ${fontPx}px "Roboto Mono", monospace`;
       const textW = Math.ceil(ctx.measureText(text).width);
-      canvas.width = Math.max(32, textW + 14);
-      canvas.height = fontPx + 12;
+      canvas.width = Math.max(32, textW + 12);
+      canvas.height = fontPx + 10;
       ctx.font = `700 ${fontPx}px "Roboto Mono", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = isMajor ? '#e8efe8' : '#9aa8a4';
+      ctx.fillStyle = isMajor ? lblMajorHex : lblMinorHex;
       ctx.fillText(text, canvas.width / 2, canvas.height / 2);
 
       const tex = new THREE.CanvasTexture(canvas);
       tex.minFilter = THREE.LinearFilter;
       tex.generateMipmaps = false;
-      const planeH = isMajor ? 3.2 : 2.5;
+      const planeH = isMajor ? 2.7 : 2.1;
       const planeW = planeH * (canvas.width / canvas.height);
       const mesh = new THREE.Mesh(
         new THREE.PlaneGeometry(planeW, planeH),
         new THREE.MeshBasicMaterial({
           map: tex,
           transparent: true,
-          opacity: isMajor ? 0.92 : 0.72,
+          opacity: isMajor ? lblMajorOp : lblMinorOp,
           depthWrite: false,
           side: THREE.DoubleSide,
         })
@@ -1577,79 +1942,123 @@ export function createHostGridHelper(host, tokens, options = {}) {
       group.add(mesh);
     };
 
-    // Place horizontal border labels at the rim top (for Bottom Tub with sideRange, put at yTop of the tub!)
-    const rimY =
-      includeSides && host.boxMode && sideRange
-        ? sideRange[1] + 0.18
-        : topY;
+    // Helper: draw a clean L-shaped XY coordinate axis pair around a horizontal surface at yPlane
+    const drawHorizontalLRuler = (halfX, halfZ, axisX, axisZ, yPlane, countX, countZ) => {
+      // X-axis bar (along front +Z) & Y-axis bar (along left -X), meeting cleanly at corner (axisX, axisZ)
+      rulerPts.push(axisX, yPlane, axisZ, halfX, yPlane, axisZ);
+      rulerPts.push(axisX, yPlane, axisZ, axisX, yPlane, -halfZ);
+
+      for (let i = 0; i <= countX; i++) {
+        const mm = i * labelStep;
+        const x = -halfX + mm;
+        const isMaj = i % labelSubDivs === 0;
+        const tickLen = isMaj ? 1.3 : 0.8;
+        rulerPts.push(x, yPlane, axisZ, x, yPlane, axisZ + tickLen);
+        addMmLabel(fmtMm(mm, i === countX), x, yPlane + 0.04, axisZ + 2.5, isMaj);
+      }
+      for (let j = 0; j <= countZ; j++) {
+        const mm = j * labelStep;
+        const z = halfZ - mm; // 0 at front-left origin, increasing toward -Z (classic XY coordinate system!)
+        const isMaj = j % labelSubDivs === 0;
+        const tickLen = isMaj ? 1.3 : 0.8;
+        rulerPts.push(axisX, yPlane, z, axisX - tickLen, yPlane, z);
+        if (j > 0) {
+          addMmLabel(fmtMm(mm, j === countZ), axisX - 3.0, yPlane + 0.04, z, isMaj);
+        }
+      }
+    };
+
+    // Helper: draw a vertical height axis ruler stepping in the EXACT same labelStep (1U / 1/2U) as X & Y!
+    const drawVerticalAxisRuler = (vAxisX, vAxisZ, yBot, yTop) => {
+      const hSpan = Math.max(1, yTop - yBot);
+      rulerPts.push(vAxisX, yBot, vAxisZ, vAxisX, yTop, vAxisZ);
+      const countV = Math.floor(hSpan / labelStep + 1e-6);
+      for (let k = 0; k <= countV; k++) {
+        const mm = k * labelStep;
+        const y = yBot + mm;
+        const isTopExact = Math.abs(hSpan - mm) < 0.25;
+        // Skip a tick that sits too close (< 4 mm) to the top cap label so numbers never overlap
+        if (!isTopExact && hSpan - mm < 4.0) continue;
+        const isMaj = k % labelSubDivs === 0 || isTopExact;
+        rulerPts.push(vAxisX, y, vAxisZ, vAxisX - (isMaj ? 1.2 : 0.7), y, vAxisZ);
+        addMmLabel(fmtMm(mm, isTopExact), vAxisX - 3.2, y, vAxisZ, isMaj, 0, 0);
+      }
+      // Always show the exact top height cap if hSpan isn't an exact multiple of labelStep
+      if (Math.abs(hSpan - countV * labelStep) >= 0.25) {
+        rulerPts.push(vAxisX, yTop, vAxisZ, vAxisX - 1.2, yTop, vAxisZ);
+        addMmLabel(fmtMm(hSpan, true), vAxisX - 3.2, yTop, vAxisZ, true, 0, 0);
+      }
+    };
 
     if (host.shape === 'square' || host.shape === 'cube') {
       const halfGridW = (host.cols * u) / 2;
       const halfGridD = (host.rows * u) / 2;
-      const frontZ = depth / 2 + 2.8;
-      const leftX = -(width / 2) - 3.8;
+      const axisZ = depth / 2 + 1.4;
+      const axisX = -(width / 2) - 1.4;
       const countX = Math.round(host.cols * labelSubDivs);
       const countZ = Math.round(host.rows * labelSubDivs);
+      const rimY = includeSides && host.boxMode && sideRange ? sideRange[1] + 0.18 : topY;
 
-      for (let i = 0; i <= countX; i++) {
-        const mm = i * labelStep;
-        const x = -halfGridW + mm;
-        addMmLabel(fmtMm(mm, i === countX), x, rimY, frontZ, i % labelSubDivs === 0);
-      }
-      for (let j = 0; j <= countZ; j++) {
-        const mm = j * labelStep;
-        const z = -halfGridD + mm;
-        addMmLabel(fmtMm(mm, j === countZ), leftX, rimY, z, j % labelSubDivs === 0);
-      }
+      drawHorizontalLRuler(halfGridW, halfGridD, axisX, axisZ, rimY, countX, countZ);
 
-      // Vertical side-wall height mm labels (0, mid, top) on Front (+Z) & Left (-X) outer walls!
+      // Vertical Z-height axis bar on Front (+Z) left edge when Box Mode has side walls
       if (includeSides && host.boxMode) {
         const thick = Math.max(1.5, host.thickness);
         const boxDepth = Math.max(thick + 4, host.depth);
         const yBot = sideRange ? sideRange[0] : host.shape === 'cube' ? -cubeHeight / 2 : -boxDepth;
         const yTop = sideRange ? sideRange[1] : host.shape === 'cube' ? cubeHeight / 2 : -thick;
-        const hSpan = Math.max(1, yTop - yBot);
-        const vSteps = labelSubDivs === 1 ? [0, 1] : [0, 0.5, 1];
-        for (const t of vSteps) {
-          const y = yBot + t * hSpan;
-          const mm = t * hSpan;
-          const isMaj = t === 0 || t === 1;
-          const txt = fmtMm(mm, t === 1);
-          // Front wall left edge (facing +Z)
-          addMmLabel(txt, -(width / 2) - 3.2, y, depth / 2 + 0.15, isMaj, 0, 0);
-          // Left wall front edge (facing -X)
-          addMmLabel(txt, -(width / 2) - 0.15, y, depth / 2 + 3.2, isMaj, 0, -Math.PI / 2);
-        }
+        drawVerticalAxisRuler(-(width / 2) - 1.4, depth / 2 + 0.15, yBot, yTop);
       }
     } else if (host.shape === 'circle') {
       const diaU = Math.max(1, Math.round(host.diameterU ?? 5));
       const halfGrid = (diaU * u) / 2;
       const count = Math.round(diaU * labelSubDivs);
-      const frontZ = radius + 2.8;
-      const leftX = -radius - 3.8;
+      const axisZ = radius + 1.4;
+      const axisX = -radius - 1.4;
+      const rimY = includeSides && host.boxMode && sideRange ? sideRange[1] + 0.18 : topY;
 
-      for (let i = 0; i <= count; i++) {
-        const mm = i * labelStep;
-        const coord = -halfGrid + mm;
-        addMmLabel(fmtMm(mm, i === count), coord, rimY, frontZ, i % labelSubDivs === 0);
-        addMmLabel(fmtMm(mm, i === count), leftX, rimY, coord, i % labelSubDivs === 0);
-      }
+      drawHorizontalLRuler(halfGrid, halfGrid, axisX, axisZ, rimY, count, count);
 
-      // Vertical side-wall height mm labels on cylindrical outer wall
       if (includeSides && host.boxMode) {
         const thick = Math.max(1.5, host.thickness);
         const boxDepth = Math.max(thick + 4, host.depth);
         const yBot = sideRange ? sideRange[0] : -boxDepth;
         const yTop = sideRange ? sideRange[1] : -thick;
-        const hSpan = Math.max(1, yTop - yBot);
-        const vSteps = labelSubDivs === 1 ? [0, 1] : [0, 0.5, 1];
-        for (const t of vSteps) {
-          const y = yBot + t * hSpan;
-          const mm = t * hSpan;
-          const isMaj = t === 0 || t === 1;
-          addMmLabel(fmtMm(mm, t === 1), -radius - 3.2, y, 0, isMaj, 0, 0);
+        drawVerticalAxisRuler(-radius - 1.4, 0, yBot, yTop);
+      }
+    } else if (host.shape === 'sphere') {
+      const { pct, flatY, isDomeOnly, domeFloorY, baseR } = getSphereCutSpec(host, radius);
+      const clampedWall = Math.min(Math.max(1.2, host.wall), radius / 4);
+      let limR = baseR;
+      let planeY = domeFloorY + 0.18;
+
+      if (host.boxMode && spherePart === 'bottom') {
+        if (isDomeOnly) {
+          limR = baseR;
+          planeY = 2.4 + 0.18;
+        } else {
+          const clampedFlatY = THREE.MathUtils.clamp(flatY, -radius, -clampedWall - 2);
+          limR = pct < 99.5 ? Math.sqrt(Math.max(4, radius * radius - clampedFlatY * clampedFlatY)) : radius;
+          planeY = clampedFlatY - 0.18;
         }
       }
+
+      const spanU = Math.max(1, Math.floor((limR * 2) / u));
+      const halfGrid = (spanU * u) / 2;
+      const count = Math.round(spanU * labelSubDivs);
+      const axisZ = limR + 1.4;
+      const axisX = -limR - 1.4;
+
+      drawHorizontalLRuler(halfGrid, halfGrid, axisX, axisZ, planeY, count, count);
+
+      // Vertical dome height ruler on left edge for the upper dome
+      if (spherePart !== 'bottom') {
+        drawVerticalAxisRuler(-limR - 1.4, 0, domeFloorY, radius);
+      }
+    }
+
+    if (rulerPts.length > 0) {
+      addThickGridBars(rulerPts, 0.34, axisHex, lum < 0.14 ? 0.65 : 0.80);
     }
   }
 

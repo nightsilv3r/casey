@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ADDITION, Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
+import { ADDITION, Brush, Evaluator, INTERSECTION, SUBTRACTION } from 'three-bvh-csg';
 import { normalizeGeometry } from './geometry-utils.js';
 import { buildComponentParts } from './component-factory.js';
 import { normalToQuaternion } from './host-engine.js';
@@ -287,6 +287,65 @@ export function csgSubtract(baseGeo, cutGeos) {
   const out = normalizeGeometry(current.geometry);
   current.geometry.dispose();
   return out;
+}
+
+/**
+ * Watertight CSG Intersection: geoA ∩ geoB.
+ * Disposes geoA and geoB, returning a clean watertight BufferGeometry.
+ */
+export function csgIntersect(geoA, geoB) {
+  if (!geoA || !geoB) {
+    const out = geoA ? normalizeGeometry(geoA) : null;
+    if (geoA) geoA.dispose();
+    if (geoB) geoB.dispose();
+    return out;
+  }
+
+  if (manifoldReady) {
+    let mA = null;
+    let mB = null;
+    try {
+      mA = geoToManifold(geoA);
+      mB = geoToManifold(geoB);
+      if (mA && mB) {
+        const resM = mA.intersect(mB);
+        mA.delete();
+        mB.delete();
+        geoA.dispose();
+        geoB.dispose();
+        csgStats.manifoldOps++;
+        return manifoldToGeo(resM);
+      }
+      if (mA) mA.delete();
+      if (mB) mB.delete();
+    } catch (err) {
+      console.warn('Manifold intersect failed, falling back to BVH:', err);
+      if (mA) mA.delete();
+      if (mB) mB.delete();
+    }
+  }
+
+  csgStats.fallbackOps++;
+  const bA = new Brush(normalizeGeometry(geoA));
+  const bB = new Brush(normalizeGeometry(geoB));
+  bA.updateMatrixWorld(true);
+  bB.updateMatrixWorld(true);
+  geoA.dispose();
+  geoB.dispose();
+  try {
+    const res = bvhEvaluator.evaluate(bA, bB, INTERSECTION);
+    const out = normalizeGeometry(res.geometry);
+    res.geometry.dispose();
+    bA.geometry.dispose();
+    bB.geometry.dispose();
+    return out;
+  } catch (err) {
+    console.warn('BVH intersect failed:', err);
+    const fallback = normalizeGeometry(bA.geometry);
+    bA.geometry.dispose();
+    bB.geometry.dispose();
+    return fallback;
+  }
 }
 
 /**

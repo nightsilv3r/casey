@@ -1,4 +1,4 @@
-# Casey (v1.2)
+# Casey (v1.3)
 
 > [!CAUTION]
 > Not all hardware elements and tolerances have been physically 3D-printed and fit-tested. Please double-check dimensions and run a quick test print for tight-fitting parts (switches, displays, MCU trays, magnets, and knobs).
@@ -12,6 +12,21 @@ Instead of re-measuring calipers and rebuilding CAD cutouts from scratch every t
 No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **GitHub Pages**.
 
 ---
+
+## What's New in v1.3
+
+- **Native Host `Gridfinity Base` (`42 mm` Spec):**
+  - Toggle **`Gridfinity Base`** directly on any **Square Box**, **Circle Box**, **Cube Host**, or cut-off **Sphere Dome** (`Bottom Cut > 0%`) to attach official 3-tier 45° stepped-chamfer Gridfinity feet (`41.5 → 37.2 → 35.6 mm`, `4.75 mm` tall) cleanly onto the underside.
+  - Supports **`Gridfinity Holes`** (`6×2 Mag` | `Mag + M3` | `Solid`) with automatic `PARTS_REFERENCE.md` BOM tracking, plus **`Partial Cells`** (starts with complete `42 mm` cells and cleanly clips remainder segments to the exact Square, Circle, or cut-off Dome contour via watertight CSG intersection).
+- **3D Point-to-Point CAD Ruler Tool (`Q`) & L-Shaped XY/Z Coordinate Rulers (`R`):**
+  - **`Ruler Tool` (`Q`):** Click any two points to measure exact `mm` distances across Hosts, Bottom Parts, and components. Uses 25° sharp CAD feature-edge detection (`EdgesGeometry`) to snap accurately to corners, sharp edges, and grids across **Square, Cube, Circle, and Sphere Dome**.
+  - **`Grid Millimeter Ruler` (`R`):** Displays adaptive-color **L-shaped XY/Z coordinate axes** (with full `1U` / `½U` steps on X, Y, and vertical height axes) around every Host surface including **Sphere Dome**, plus live dashed **hover helper lines** projecting from the cursor directly onto the ruler.
+- **Sphere Dome Fit & Interior Grids:**
+  - Added **`Alignment Lip On: Bottom Part | Top Dome`** (with a matching recessed ring groove on `≤ 50%` flat bottom plates), slimmer `1.2–1.6 mm` alignment lips with **4 generous magnet/screw Auslässe**, face-to-face magnet seating on flat bottom plates, and mirrored boss columns + radial structural ribs on `> 50%` lower bowls.
+  - Added full **interior wall, ceiling, and bowl-floor grids** across all 4 Host shapes in Box Mode.
+- **Unified `mm` + `U` Scrubbable Value Pills & Viewport Shortcuts:**
+  - Standardized all 23 component sliders to `mm` with dual compact editable **`mm` & `U`** pills, **`1/8 U`** slider stepping, and Blender/Figma-style **vertical drag-to-scrub** (`0.1` steps, `Shift` fine, `Alt` coarse, `ns-resize` cursor).
+  - Added keyboard navigation: **`WASD` / `Arrow Keys`** pan in screen-aligned steps (`Shift` = 3×, `Alt + Arrows` nudges selected parts), **`1 / 2 / 3`** switch Wireframe / Simple / Studio without shifting your camera, **`Q`** Ruler Tool, **`E`** Toggle Grid, **`R`** Toggle Measure Ruler.
 
 ## What's New in v1.2
 

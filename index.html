@@ -272,15 +272,18 @@
           </div>
 
           <div class="toolbar-group toolbar-right">
-            <div class="segmented small" id="render-mode-selector" title="Viewport Shading Mode (Wireframe · Simple · Studio)">
-              <button class="seg-btn" data-render="wireframe">Wire</button>
-              <button class="seg-btn active" data-render="simple">Simple</button>
-              <button class="seg-btn" data-render="studio">Studio</button>
+            <div class="segmented small" id="render-mode-selector" title="Viewport Shading Mode (1: Wireframe · 2: Simple · 3: Studio)">
+              <button class="seg-btn" data-render="wireframe" title="Wireframe (1)">Wire</button>
+              <button class="seg-btn active" data-render="simple" title="Simple CAD (2)">Simple</button>
+              <button class="seg-btn" data-render="studio" title="Studio Render (3)">Studio</button>
             </div>
-            <button class="icon-btn active" id="btn-toggle-grid" title="Toggle Snap Grid">
+            <button class="icon-btn active" id="btn-toggle-grid" title="Toggle Snap Grid (E)">
               <span class="ms">grid_on</span>
             </button>
-            <button class="icon-btn" id="btn-toggle-grid-mm" title="Toggle Grid Millimeter Labels (1 & 1/2 steps)">
+            <button class="icon-btn" id="btn-toggle-grid-mm" title="Toggle Grid Millimeter Ruler (R)">
+              <span class="ms">square_foot</span>
+            </button>
+            <button class="icon-btn" id="btn-measure-tool" title="Ruler Tool (Q) · Click 2 points to measure mm · Esc to exit">
               <span class="ms">straighten</span>
             </button>
             <button class="icon-btn" id="btn-scene-reset" title="Frame All (Top View)">

@@ -193,8 +193,16 @@ async function init() {
     }
   });
 
+  on('measure-changed', () => {
+    if (!state.measureMode) {
+      scene.clearMeasurements();
+    }
+    const btn = document.getElementById('btn-measure-tool');
+    if (btn) btn.classList.toggle('active', state.measureMode);
+  });
+
   on('render-mode-changed', () => {
-    scene.syncRenderMode(true);
+    scene.syncRenderMode(false);
     const labels = {
       wireframe: 'Wireframe View · Mesh Topology & Internal Fit',
       simple: 'Simple CAD View',
@@ -347,6 +355,9 @@ async function init() {
       screwPreset: 'm3',
       sphereHeightPct: 50,
       sphereLipOn: 'bottom',
+      gridfinityBase: false,
+      gridfinityHoles: 'magnets',
+      gridfinityPartial: true,
       showTopShell: true,
       showBottomPlate: true,
       colorSlot: 1,
@@ -619,16 +630,111 @@ async function init() {
         return;
       }
     }
+    if (e.key === 'Escape' && state.measureMode) {
+      state.measureMode = false;
+      emit('measure-changed');
+      return;
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && state.measureMode) {
+      scene.clearMeasurements();
+      return;
+    }
     if (e.key === 'Escape' && state.placingMode) {
       state.placingMode = false;
       emit('placing-changed');
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedInstanceId) {
+      return;
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedInstanceId) {
       ui.deleteSelected();
-    } else if (state.selectedInstanceId) {
-      if (e.key === 'ArrowLeft') ui._nudgeSelected('x', -1);
-      if (e.key === 'ArrowRight') ui._nudgeSelected('x', 1);
-      if (e.key === 'ArrowUp') ui._nudgeSelected('y', -1);
-      if (e.key === 'ArrowDown') ui._nudgeSelected('y', 1);
+      return;
+    }
+
+    if (e.metaKey || e.ctrlKey) return;
+    const key = e.key.toLowerCase();
+
+    // 1 / 2 / 3 = Switch Viewport Shading Mode (Wireframe / Simple / Studio)
+    const renderModes = { '1': 'wireframe', '2': 'simple', '3': 'studio' };
+    if (renderModes[e.key]) {
+      e.preventDefault();
+      const nextMode = renderModes[e.key];
+      if (state.renderMode !== nextMode) {
+        state.renderMode = nextMode;
+        const sel = document.getElementById('render-mode-selector');
+        if (sel) {
+          sel.querySelectorAll('.seg-btn').forEach((b) => {
+            b.classList.toggle('active', b.dataset.render === nextMode);
+          });
+        }
+        emit('render-mode-changed');
+      }
+      return;
+    }
+
+    // Q = Toggle Point-to-Point Ruler / Measure Tool
+    if (key === 'q') {
+      e.preventDefault();
+      state.measureMode = !state.measureMode;
+      if (state.measureMode && state.placingMode) {
+        state.placingMode = false;
+        ui.renderPlacementBanner();
+        emit('placing-changed');
+      }
+      emit('measure-changed');
+      if (state.measureMode) {
+        ui.showToast('Ruler Tool: Click 2 points (snaps to corners, edges & grid) · Q / Esc to exit');
+      }
+      return;
+    }
+
+    // E = Toggle Snap Grid
+    if (key === 'e') {
+      e.preventDefault();
+      state.showGrid = !state.showGrid;
+      const gBtn = document.getElementById('btn-toggle-grid');
+      if (gBtn) gBtn.classList.toggle('active', state.showGrid);
+      const mmBtn = document.getElementById('btn-toggle-grid-mm');
+      if (mmBtn) mmBtn.classList.toggle('active', state.showGrid && state.showGridMm);
+      emit('grid-changed');
+      return;
+    }
+
+    // R = Toggle Grid Millimeter Ruler (L-shaped XY coordinate ruler & hover helper lines)
+    if (key === 'r') {
+      e.preventDefault();
+      state.showGridMm = !state.showGridMm;
+      if (state.showGridMm && !state.showGrid) {
+        state.showGrid = true;
+        const gBtn = document.getElementById('btn-toggle-grid');
+        if (gBtn) gBtn.classList.add('active');
+      }
+      const mmBtn = document.getElementById('btn-toggle-grid-mm');
+      if (mmBtn) mmBtn.classList.toggle('active', state.showGrid && state.showGridMm);
+      emit('grid-changed');
+      return;
+    }
+
+    // Alt + Arrow keys: nudge selected element; WASD / Arrow keys: pan 3D viewport in crisp steps (Shift = 3x)
+    const stepMm = e.shiftKey ? 36 : 12;
+    if (e.altKey && state.selectedInstanceId) {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); ui._nudgeSelected('x', -1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); ui._nudgeSelected('x', 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); ui._nudgeSelected('y', -1); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); ui._nudgeSelected('y', 1); }
+      return;
+    }
+
+    if (key === 'w' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      scene.panByStep(0, 1, stepMm);
+    } else if (key === 's' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      scene.panByStep(0, -1, stepMm);
+    } else if (key === 'a' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      scene.panByStep(-1, 0, stepMm);
+    } else if (key === 'd' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      scene.panByStep(1, 0, stepMm);
     }
   });
 

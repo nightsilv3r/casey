@@ -120,6 +120,10 @@ export class SceneManager {
     this.hostGroup = new THREE.Group();
     this.bottomPlateGroup = new THREE.Group();
     this.gridOverlayGroup = new THREE.Group();
+    this.rulerGuideGroup = new THREE.Group();
+    this.rulerGuideGroup.visible = false;
+    this.measureGroup = new THREE.Group();
+    this.measurePreviewGroup = new THREE.Group();
     this.instancesGroup = new THREE.Group();
     this.gizmoGroup = new THREE.Group();
     this.ghostGroup = new THREE.Group();
@@ -130,11 +134,18 @@ export class SceneManager {
       this.hostGroup,
       this.bottomPlateGroup,
       this.gridOverlayGroup,
+      this.rulerGuideGroup,
+      this.measureGroup,
+      this.measurePreviewGroup,
       this.instancesGroup,
       this.gizmoGroup,
       this.ghostGroup,
       this.printBedGroup
     );
+
+    // Pre-allocated live hover projection helper lines to the L-shaped XY ruler
+    this._initRulerHoverGuide();
+    this._initMeasureTool();
 
     this.hostMesh = null;
     this.rawHostCollider = null; // Un-subtracted Deckel mesh for smooth raycasting
@@ -1131,11 +1142,482 @@ export class SceneManager {
       } else if (state.host.shape === 'sphere') {
         const bottomSphereGrid = createHostGridHelper(state.host, state.tokens, {
           spherePart: 'bottom',
+          showMmLabels: state.showGridMm,
         });
         bottomSphereGrid.position.copy(this.bottomPlateOffset);
         this.gridOverlayGroup.add(bottomSphereGrid);
       }
     }
+    if (!state.showGrid || !state.showGridMm) {
+      this.rulerGuideGroup.visible = false;
+    }
+  }
+
+  _initRulerHoverGuide() {
+    const lineMat = new THREE.LineDashedMaterial({
+      color: 0xecc726,
+      dashSize: 1.8,
+      gapSize: 1.2,
+      transparent: true,
+      opacity: 0.92,
+      depthTest: false,
+    });
+    const makeGuideLine = () => {
+      const geo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(),
+        new THREE.Vector3(),
+      ]);
+      const ln = new THREE.Line(geo, lineMat);
+      ln.renderOrder = 999;
+      return ln;
+    };
+    const dotGeo = new THREE.SphereGeometry(0.65, 12, 12);
+    const dotMat = new THREE.MeshBasicMaterial({
+      color: 0xecc726,
+      depthTest: false,
+    });
+    const makeDot = () => {
+      const m = new THREE.Mesh(dotGeo, dotMat);
+      m.renderOrder = 1000;
+      return m;
+    };
+
+    this._rulerGuideX = makeGuideLine();
+    this._rulerGuideY = makeGuideLine();
+    this._rulerGuideV = makeGuideLine();
+    this._rulerDotHit = makeDot();
+    this._rulerDotX = makeDot();
+    this._rulerDotY = makeDot();
+    this.rulerGuideGroup.add(
+      this._rulerGuideX,
+      this._rulerGuideY,
+      this._rulerGuideV,
+      this._rulerDotHit,
+      this._rulerDotX,
+      this._rulerDotY
+    );
+  }
+
+  _setGuideSegment(line, a, b) {
+    const pos = line.geometry.attributes.position;
+    pos.setXYZ(0, a.x, a.y, a.z);
+    pos.setXYZ(1, b.x, b.y, b.z);
+    pos.needsUpdate = true;
+    line.computeLineDistances();
+    line.visible = true;
+  }
+
+  _updateRulerHoverGuide() {
+    if (!state.showGrid || !state.showGridMm || state.viewMode !== 'design') {
+      this.rulerGuideGroup.visible = false;
+      return;
+    }
+    const targets = [];
+    if (this.rawHostCollider && state.host.showTopShell !== false) targets.push(this.rawHostCollider);
+    if (this.rawBottomCollider && this.bottomPlateMesh && state.host.showBottomPlate !== false) {
+      targets.push(this.rawBottomCollider);
+    }
+    if (targets.length === 0) {
+      this.rulerGuideGroup.visible = false;
+      return;
+    }
+    const hits = this.raycaster.intersectObjects(targets, false);
+    if (hits.length === 0) {
+      this.rulerGuideGroup.visible = false;
+      return;
+    }
+
+    const hit = hits[0];
+    const isBottom = hit.object === this.rawBottomCollider;
+    const offset = isBottom ? this.bottomPlateOffset : new THREE.Vector3(0, 0, 0);
+    const localPt = hit.point.clone().sub(offset);
+    const normal = hit.face
+      ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize()
+      : new THREE.Vector3(0, 1, 0);
+
+    const h = state.host;
+    const dims = getHostDimensions(h, state.tokens);
+    let axisX;
+    let axisZ;
+    let guideY;
+
+    if (h.shape === 'square' || h.shape === 'cube') {
+      axisX = -(dims.width / 2) - 1.4;
+      axisZ = dims.depth / 2 + 1.4;
+      const wallsOnBottom = h.boxMode && (h.wallsOn || 'bottom') === 'bottom';
+      if (isBottom) {
+        const tubH =
+          h.shape === 'cube'
+            ? Math.max(7.4, dims.cubeHeight - h.thickness)
+            : Math.max(7.4, h.depth - h.thickness);
+        guideY = wallsOnBottom ? tubH + 0.18 : 2.4 + 0.18;
+      } else {
+        guideY = h.shape === 'cube' ? dims.cubeHeight / 2 + 0.18 : 0.18;
+      }
+    } else if (h.shape === 'circle') {
+      axisX = -dims.radius - 1.4;
+      axisZ = dims.radius + 1.4;
+      const wallsOnBottom = h.boxMode && (h.wallsOn || 'bottom') === 'bottom';
+      if (isBottom) {
+        const tubH = Math.max(7.4, h.depth - h.thickness);
+        guideY = wallsOnBottom ? tubH + 0.18 : 2.4 + 0.18;
+      } else {
+        guideY = 0.18;
+      }
+    } else if (h.shape === 'sphere') {
+      const pct = THREE.MathUtils.clamp(h.sphereHeightPct ?? 50, 25, 100);
+      const flatY = dims.radius - (pct / 100) * (2 * dims.radius);
+      const isDomeOnly = pct <= 50.5;
+      const domeFloorY = isDomeOnly ? Math.max(0, flatY) : 0;
+      const clampedWall = Math.min(Math.max(1.2, h.wall), dims.radius / 4);
+      let limR = Math.sqrt(Math.max(4, dims.radius * dims.radius - domeFloorY * domeFloorY));
+      guideY = domeFloorY + 0.18;
+      if (isBottom && h.boxMode) {
+        if (isDomeOnly) {
+          guideY = 2.4 + 0.18;
+        } else {
+          const clampedFlatY = THREE.MathUtils.clamp(flatY, -dims.radius, -clampedWall - 2);
+          limR =
+            pct < 99.5
+              ? Math.sqrt(Math.max(4, dims.radius * dims.radius - clampedFlatY * clampedFlatY))
+              : dims.radius;
+          guideY = clampedFlatY - 0.18;
+        }
+      }
+      axisX = -limR - 1.4;
+      axisZ = limR + 1.4;
+    }
+
+    const pHitW = hit.point.clone().addScaledVector(normal, 0.18);
+    const pOnPlane = new THREE.Vector3(localPt.x, guideY, localPt.z).add(offset);
+    const pToXAxis = new THREE.Vector3(localPt.x, guideY, axisZ).add(offset);
+    const pToYAxis = new THREE.Vector3(axisX, guideY, localPt.z).add(offset);
+
+    this._setGuideSegment(this._rulerGuideX, pOnPlane, pToXAxis);
+    this._setGuideSegment(this._rulerGuideY, pOnPlane, pToYAxis);
+
+    // If hovering above/below the L-ruler plane (e.g. on curved dome or side wall), draw a vertical drop line to the L-plane!
+    if (Math.abs(pHitW.y - pOnPlane.y) > 0.6) {
+      this._setGuideSegment(this._rulerGuideV, pHitW, pOnPlane);
+    } else {
+      this._rulerGuideV.visible = false;
+    }
+
+    this._rulerDotHit.position.copy(pHitW);
+    this._rulerDotX.position.copy(pToXAxis);
+    this._rulerDotY.position.copy(pToYAxis);
+    this.rulerGuideGroup.visible = true;
+  }
+
+  _initMeasureTool() {
+    this._measureAnchor = null;
+    this._measureSnap = null;
+    this._featureEdgesCache = new WeakMap();
+
+    // Live snap cursor dot (Gold = vertex/edge snap, Mint = grid snap)
+    const curGeo = new THREE.SphereGeometry(0.95, 16, 16);
+    this._measureCursorMat = new THREE.MeshBasicMaterial({
+      color: 0xecc726,
+      depthTest: false,
+    });
+    this._measureCursor = new THREE.Mesh(curGeo, this._measureCursorMat);
+    this._measureCursor.renderOrder = 1004;
+    this._measureCursor.visible = false;
+    this.measurePreviewGroup.add(this._measureCursor);
+
+    // Live preview line (Point A -> hovered Point B)
+    const prevLineGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(),
+      new THREE.Vector3(),
+    ]);
+    const prevLineMat = new THREE.LineBasicMaterial({
+      color: 0xecc726,
+      depthTest: false,
+    });
+    this._measurePreviewLine = new THREE.Line(prevLineGeo, prevLineMat);
+    this._measurePreviewLine.renderOrder = 1002;
+    this._measurePreviewLine.visible = false;
+    this.measurePreviewGroup.add(this._measurePreviewLine);
+
+    // Point A anchor dot
+    const anchorGeo = new THREE.SphereGeometry(0.85, 14, 14);
+    const anchorMat = new THREE.MeshBasicMaterial({
+      color: 0xecc726,
+      depthTest: false,
+    });
+    this._measureAnchorDot = new THREE.Mesh(anchorGeo, anchorMat);
+    this._measureAnchorDot.renderOrder = 1003;
+    this._measureAnchorDot.visible = false;
+    this.measurePreviewGroup.add(this._measureAnchorDot);
+
+    this._measurePreviewSprite = null;
+  }
+
+  clearMeasurements() {
+    this._measureAnchor = null;
+    this._measureSnap = null;
+    if (this._measureCursor) this._measureCursor.visible = false;
+    if (this._measurePreviewLine) this._measurePreviewLine.visible = false;
+    if (this._measureAnchorDot) this._measureAnchorDot.visible = false;
+    if (this._measurePreviewSprite) {
+      this.measurePreviewGroup.remove(this._measurePreviewSprite);
+      this._measurePreviewSprite.material.map?.dispose();
+      this._measurePreviewSprite.material.dispose();
+      this._measurePreviewSprite = null;
+    }
+    this._clearGroup(this.measureGroup);
+  }
+
+  _makeMeasureSprite(text) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const fontPx = 38;
+    ctx.font = `700 ${fontPx}px "Roboto Mono", monospace`;
+    const tw = Math.ceil(ctx.measureText(text).width);
+    const padX = 22;
+    const padY = 12;
+    canvas.width = Math.max(80, tw + padX * 2);
+    canvas.height = fontPx + padY * 2;
+
+    const r = canvas.height / 2;
+    ctx.fillStyle = 'rgba(19, 23, 23, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(2, 2, canvas.width - 4, canvas.height - 4, r);
+    ctx.fill();
+    ctx.strokeStyle = '#ecc726';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.font = `700 ${fontPx}px "Roboto Mono", monospace`;
+    ctx.fillStyle = '#ecc726';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    const spriteH = 5.4;
+    sprite.scale.set(spriteH * (canvas.width / canvas.height), spriteH, 1);
+    sprite.renderOrder = 1005;
+    return sprite;
+  }
+
+  _getFeatureEdgePositions(geometry) {
+    if (!geometry) return null;
+    if (this._featureEdgesCache.has(geometry)) {
+      return this._featureEdgesCache.get(geometry);
+    }
+    const edgesGeo = new THREE.EdgesGeometry(geometry, 25);
+    const posArr = edgesGeo.attributes.position ? new Float32Array(edgesGeo.attributes.position.array) : null;
+    edgesGeo.dispose();
+    this._featureEdgesCache.set(geometry, posArr);
+    return posArr;
+  }
+
+  _pickMeasureSnapPoint() {
+    const targets = [];
+    if (this.hostMesh && state.host.showTopShell !== false) targets.push(this.hostMesh);
+    if (this.bottomPlateMesh && state.host.showBottomPlate !== false) targets.push(this.bottomPlateMesh);
+    this.instancesGroup.traverse((obj) => {
+      if (obj.isMesh && obj.visible) targets.push(obj);
+    });
+    if (targets.length === 0) return null;
+
+    const hits = this.raycaster.intersectObjects(targets, false);
+    if (hits.length === 0) return null;
+
+    const hit = hits[0];
+    const pt = hit.point.clone();
+    const obj = hit.object;
+
+    // 1. Priority: Snap ONLY to real sharp CAD corners & edges (25° crease threshold via EdgesGeometry)
+    // This completely ignores smooth tessellation triangles on Circle caps & Sphere domes!
+    const edgeArr = this._getFeatureEdgePositions(obj.geometry);
+    if (edgeArr && edgeArr.length >= 6) {
+      const invMat = new THREE.Matrix4().copy(obj.matrixWorld).invert();
+      const localPt = pt.clone().applyMatrix4(invMat);
+      const vA = new THREE.Vector3();
+      const vB = new THREE.Vector3();
+      const seg = new THREE.Line3();
+      const proj = new THREE.Vector3();
+
+      let bestVert = null;
+      let bestVertDistSq = 2.6 * 2.6;
+      let bestEdgePt = null;
+      let bestEdgeDistSq = 2.0 * 2.0;
+
+      for (let i = 0; i < edgeArr.length; i += 6) {
+        vA.set(edgeArr[i], edgeArr[i + 1], edgeArr[i + 2]);
+        vB.set(edgeArr[i + 3], edgeArr[i + 4], edgeArr[i + 5]);
+
+        const dA = vA.distanceToSquared(localPt);
+        if (dA < bestVertDistSq) {
+          bestVertDistSq = dA;
+          bestVert = vA.clone();
+        }
+        const dB = vB.distanceToSquared(localPt);
+        if (dB < bestVertDistSq) {
+          bestVertDistSq = dB;
+          bestVert = vB.clone();
+        }
+
+        // Quick bounding-sphere reject before segment projection
+        const maxSegLenSq = vA.distanceToSquared(vB) + 16;
+        if (dA > maxSegLenSq && dB > maxSegLenSq) continue;
+
+        seg.set(vA, vB);
+        seg.closestPointToPoint(localPt, true, proj);
+        const dE = proj.distanceToSquared(localPt);
+        if (dE < bestEdgeDistSq) {
+          bestEdgeDistSq = dE;
+          bestEdgePt = proj.clone();
+        }
+      }
+
+      if (bestVert) {
+        return { point: bestVert.applyMatrix4(obj.matrixWorld), kind: 'vertex' };
+      }
+      if (bestEdgePt) {
+        return { point: bestEdgePt.applyMatrix4(obj.matrixWorld), kind: 'edge' };
+      }
+    }
+
+    // 2. Fallback: Snap to active Host / Bottom Part grid (works on Square, Cube, Circle & Sphere Dome!)
+    const isHostHit = obj === this.hostMesh || obj === this.bottomPlateMesh;
+    if (isHostHit && hit.face) {
+      const isBottom = obj === this.bottomPlateMesh;
+      const offset = isBottom ? this.bottomPlateOffset : new THREE.Vector3(0, 0, 0);
+      const localPt = pt.clone().sub(offset);
+      const normal = hit.face.normal.clone().transformDirection(obj.matrixWorld).normalize();
+      const snapped = snapToHostSurface(
+        localPt,
+        normal,
+        state.host,
+        state.tokens,
+        isBottom ? 'bottom' : 'host',
+        [1, 1]
+      );
+      if (snapped) {
+        const gridPt = new THREE.Vector3(...snapped.position).add(offset);
+        return { point: gridPt, kind: 'grid' };
+      }
+    }
+
+    return { point: pt, kind: 'surface' };
+  }
+
+  _updateMeasureHover() {
+    const snap = this._pickMeasureSnapPoint();
+    this._measureSnap = snap;
+    this.canvas.style.cursor = 'crosshair';
+
+    if (!snap) {
+      this._measureCursor.visible = false;
+      if (this._measurePreviewLine) this._measurePreviewLine.visible = false;
+      if (this._measurePreviewSprite) this._measurePreviewSprite.visible = false;
+      return;
+    }
+
+    this._measureCursor.position.copy(snap.point);
+    this._measureCursorMat.color.setHex(snap.kind === 'grid' ? 0x8fd9be : 0xecc726);
+    this._measureCursor.visible = true;
+
+    if (this._measureAnchor) {
+      const pos = this._measurePreviewLine.geometry.attributes.position;
+      pos.setXYZ(0, this._measureAnchor.x, this._measureAnchor.y, this._measureAnchor.z);
+      pos.setXYZ(1, snap.point.x, snap.point.y, snap.point.z);
+      pos.needsUpdate = true;
+      this._measurePreviewLine.visible = true;
+
+      const dist = this._measureAnchor.distanceTo(snap.point);
+      const txt = `${dist.toFixed(1)} mm`;
+      if (this._measurePreviewSprite) {
+        this.measurePreviewGroup.remove(this._measurePreviewSprite);
+        this._measurePreviewSprite.material.map?.dispose();
+        this._measurePreviewSprite.material.dispose();
+      }
+      this._measurePreviewSprite = this._makeMeasureSprite(txt);
+      this._measurePreviewSprite.position
+        .addVectors(this._measureAnchor, snap.point)
+        .multiplyScalar(0.5);
+      this._measurePreviewSprite.position.y += 3.2;
+      this.measurePreviewGroup.add(this._measurePreviewSprite);
+    }
+  }
+
+  _handleMeasureClick() {
+    const snap = this._pickMeasureSnapPoint();
+    if (!snap) return;
+
+    if (!this._measureAnchor) {
+      this._measureAnchor = snap.point.clone();
+      this._measureAnchorDot.position.copy(this._measureAnchor);
+      this._measureAnchorDot.visible = true;
+      return;
+    }
+
+    // Commit permanent measurement A -> B
+    const pA = this._measureAnchor.clone();
+    const pB = snap.point.clone();
+    const dist = pA.distanceTo(pB);
+
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([pA, pB]);
+    const lineMat = new THREE.LineBasicMaterial({ color: 0xecc726, depthTest: false });
+    const line = new THREE.Line(lineGeo, lineMat);
+    line.renderOrder = 1001;
+
+    const dotGeo = new THREE.SphereGeometry(0.85, 14, 14);
+    const dotMat = new THREE.MeshBasicMaterial({ color: 0xecc726, depthTest: false });
+    const dotA = new THREE.Mesh(dotGeo, dotMat);
+    const dotB = new THREE.Mesh(dotGeo, dotMat);
+    dotA.position.copy(pA);
+    dotB.position.copy(pB);
+    dotA.renderOrder = 1002;
+    dotB.renderOrder = 1002;
+
+    const sprite = this._makeMeasureSprite(`${dist.toFixed(1)} mm`);
+    sprite.position.addVectors(pA, pB).multiplyScalar(0.5);
+    sprite.position.y += 3.2;
+
+    this.measureGroup.add(line, dotA, dotB, sprite);
+
+    // Reset anchor for the next measurement
+    this._measureAnchor = null;
+    this._measureAnchorDot.visible = false;
+    this._measurePreviewLine.visible = false;
+    if (this._measurePreviewSprite) {
+      this.measurePreviewGroup.remove(this._measurePreviewSprite);
+      this._measurePreviewSprite.material.map?.dispose();
+      this._measurePreviewSprite.material.dispose();
+      this._measurePreviewSprite = null;
+    }
+  }
+
+  /**
+   * Pan the 3D viewport camera + OrbitControls target in crisp screen-aligned steps (WASD / Arrow keys).
+   */
+  panByStep(dx, dy, stepMm = 12) {
+    this._cameraAnim = null;
+    this._targetAnim = null;
+    const right = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    this.camera.updateMatrixWorld();
+    right.setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+    up.setFromMatrixColumn(this.camera.matrixWorld, 1).normalize();
+    const delta = new THREE.Vector3()
+      .addScaledVector(right, dx * stepMm)
+      .addScaledVector(up, dy * stepMm);
+    this.camera.position.add(delta);
+    this.controls.target.add(delta);
+    this.controls.update();
   }
 
   rebuildInstances() {
@@ -1505,7 +1987,7 @@ export class SceneManager {
       this._targetAnim = null;
       this._gizmoFallbackInstId = null;
       this._pointerDownPos = { x: e.clientX, y: e.clientY };
-      if (state.viewMode === 'export' || e.button !== 0 || state.placingMode) return;
+      if (state.viewMode === 'export' || e.button !== 0 || state.placingMode || state.measureMode) return;
 
       this._updatePointer(e);
       this.raycaster.setFromCamera(this.pointer, this.camera);
@@ -1571,6 +2053,12 @@ export class SceneManager {
       }
       this._updatePointer(e);
       this.raycaster.setFromCamera(this.pointer, this.camera);
+
+      // -1. Interactive Point-to-Point CAD Ruler / Measure Tool
+      if (state.measureMode) {
+        this._updateMeasureHover();
+        return;
+      }
 
       // 0. Interactive Rotate Gizmo dragging
       if (this._rotatingInstance) {
@@ -1679,6 +2167,7 @@ export class SceneManager {
           this.ghostGroup.visible = false;
           this._lastSnap = null;
         }
+        this._updateRulerHoverGuide();
         return;
       }
 
@@ -1693,6 +2182,12 @@ export class SceneManager {
       }
       const hoverHits = this.raycaster.intersectObjects(this.instancesGroup.children, true);
       this.canvas.style.cursor = hoverHits.length > 0 ? 'grab' : 'default';
+      this._updateRulerHoverGuide();
+    });
+
+    this.canvas.addEventListener('pointerleave', () => {
+      if (this.rulerGuideGroup) this.rulerGuideGroup.visible = false;
+      if (this._measureCursor) this._measureCursor.visible = false;
     });
 
     const finishDrag = () => {
@@ -1753,6 +2248,11 @@ export class SceneManager {
 
       this._updatePointer(e);
       this.raycaster.setFromCamera(this.pointer, this.camera);
+
+      if (state.measureMode) {
+        this._handleMeasureClick();
+        return;
+      }
 
       if (state.placingMode) {
         const fp = getComponentFootprint(state.activeComponentId, state.config);

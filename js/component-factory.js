@@ -9,6 +9,7 @@ import {
   roundedRectShape,
 } from './geometry-utils.js';
 import { csgSubtract, csgUnion } from './csg-engine.js';
+import { getHostDimensions } from './host-engine.js';
 import { getFilamentColor, state } from './state.js';
 
 import {
@@ -208,9 +209,26 @@ function buildCustomStlParts(compId, cfg, tokens) {
  * for a component ID + config.
  */
 export function buildComponentParts(compId, cfg, tokens = state.tokens) {
+  const h = state.host || {};
+  const hostDims = getHostDimensions(h, tokens);
+  let effectiveRadius = hostDims.radius;
+  if (h.shape === 'sphere') {
+    const pct = THREE.MathUtils.clamp(h.sphereHeightPct ?? 50, 25, 100);
+    const flatY = hostDims.radius - (pct / 100) * (2 * hostDims.radius);
+    // Exact radius of the flat cut-off base circle for ANY cut percentage (low dome <50%, half 50%, or cut sphere >50%)
+    effectiveRadius =
+      pct >= 99.5
+        ? hostDims.radius
+        : Math.sqrt(Math.max(4, hostDims.radius * hostDims.radius - flatY * flatY));
+  }
   const effectiveTokens = {
     ...tokens,
-    hostThickness: state.host?.thickness ?? 4.0,
+    hostThickness: h.thickness ?? 4.0,
+    hostShape: h.shape ?? 'square',
+    hostWidth: hostDims.width,
+    hostDepth: hostDims.depth,
+    hostRadius: effectiveRadius,
+    hostCornerRadius: h.shape === 'square' ? (h.cornerRadius ?? 3.5) : 2.0,
   };
   let parts = [];
   if (CUSTOM_BUILDER_OVERRIDES.has(compId)) {

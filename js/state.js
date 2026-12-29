@@ -44,6 +44,9 @@ export const state = {
     screwHeadDepth: 2.8,    // Custom outer screw-head bool depth (mm)
     sphereHeightPct: 50, // 30% (low dome) -> 50% (Half-Sphere) -> 75% (3/4) -> 100% (Full Sphere)
     sphereLipOn: 'bottom', // 'bottom' | 'top' (alignment lip on Bottom Part vs Upper Dome in Box Mode)
+    gridfinityBase: false, // Attach official 42 mm Gridfinity stepped-chamfer base to Host underside
+    gridfinityHoles: 'magnets', // 'magnets' | 'magnets_m3' | 'none'
+    gridfinityPartial: true, // Include clipped partial cells along edges (e.g. 8 mm remainder of 50 mm)
     showTopShell: true,
     showBottomPlate: true,
     colorSlot: 1,
@@ -72,6 +75,7 @@ export const state = {
   instances: [], // Array of placed component instances
   selectedInstanceId: null,
   placingMode: false,
+  measureMode: false,
   showGrid: true,
   showGridMm: false,
   renderMode: 'simple', // 'wireframe' | 'simple' | 'studio'

@@ -167,6 +167,17 @@ function generatePartsReferenceMarkdown(zipFilename, items, stateInstances) {
     }
   }
 
+  // 1b. Host Gridfinity Base hardware (6×2 mm magnets & optional M3 screws)
+  if (h.gridfinityBase && (h.gridfinityHoles || 'magnets') !== 'none') {
+    const canGf = h.shape !== 'sphere' || (h.sphereHeightPct ?? 50) < 99.5;
+    if (canGf) {
+      addBom('Fasteners', 'Neodymium Magnet (6×2 mm)', 'Gridfinity Base underside pockets (4 per full cell)', 4);
+      if (h.gridfinityHoles === 'magnets_m3') {
+        addBom('Fasteners', 'M3 Screw (Gridfinity Base)', 'Gridfinity Base corner mounting holes', 4);
+      }
+    }
+  }
+
   // 2. Placed electronic & mechanical components
   const mcuNames = {
     pro_micro: { name: 'Arduino Pro Micro / Nice!Nano', spec: '18×33 mm PCB, USB-C / Micro-USB', screw: null },
