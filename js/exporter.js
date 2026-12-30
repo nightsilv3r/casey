@@ -366,6 +366,90 @@ function generatePartsReferenceMarkdown(zipFilename, items, stateInstances) {
   }
   lines.push('', '_All `.stl` files are oriented Z-up and flat at `Z = 0` for direct import into Bambu Studio, OrcaSlicer, or PrusaSlicer._', '');
 
+  // Complete Element Settings for 1:1 Reproduction
+  const activeInstances = (stateInstances || []).filter((i) => i.target !== 'unused');
+  lines.push('---', '', '## Complete Element Settings (Reproduction Reference)', '');
+
+  // Full Host Settings Table
+  lines.push('### Host Enclosure Settings', '');
+  lines.push('| Setting | Value |');
+  lines.push('| :--- | :--- |');
+  for (const [k, v] of Object.entries(h)) {
+    if (v === undefined || v === null) continue;
+    const valStr = typeof v === 'object' ? JSON.stringify(v) : String(v);
+    lines.push(`| \`${k}\` | \`${valStr}\` |`);
+  }
+  lines.push('');
+
+  // Full Per-Element Settings
+  lines.push(`### Placed Elements (${activeInstances.length})`, '');
+  if (activeInstances.length === 0) {
+    lines.push('_No elements placed._', '');
+  } else {
+    activeInstances.forEach((inst, idx) => {
+      const cfg = inst.config || {};
+      const pos = (inst.position || [0, 0, 0]).map((n) => Number(n).toFixed(2)).join(', ');
+      const norm = (inst.normal || [0, 1, 0]).map((n) => Number(n).toFixed(3)).join(', ');
+      const targetLabel = inst.target === 'bottom' ? 'Bottom Part' : 'Top Shell';
+      lines.push(`#### ${idx + 1}. ${inst.name || inst.componentId} (\`${inst.componentId}\`)`);
+      lines.push(`- **Target:** ${targetLabel} · **Position:** \`[${pos}] mm\` · **Normal:** \`[${norm}]\``);
+      lines.push(
+        `- **Placement:** Mode \`${cfg.mode || 'positive'}\` · Rotation \`${cfg.rotation ?? 0}°\` · Tilt \`${cfg.tilt ?? 0}°\` · Z-Offset \`${cfg.zOffset ?? 0} mm\` · Skirt \`${cfg.skirtDepth ?? 3.0} mm\``
+      );
+      const slotBits = [`Body S${cfg.colorSlot ?? 1}`];
+      if (cfg.capColorSlot != null) slotBits.push(`Cap S${cfg.capColorSlot}`);
+      if (cfg.coverColorSlot != null) slotBits.push(`Cover S${cfg.coverColorSlot}`);
+      lines.push(`- **Filaments:** ${slotBits.join(' · ')}`);
+
+      const variants = cfg.variants || {};
+      const varEntries = Object.entries(variants).filter(([, v]) => v !== undefined && v !== null && v !== '');
+      if (varEntries.length > 0) {
+        const varStr = varEntries
+          .map(([k, v]) => `\`${k}=${typeof v === 'object' ? JSON.stringify(v) : v}\``)
+          .join(', ');
+        lines.push(`- **Variants:** ${varStr}`);
+      }
+
+      const params = cfg.params || {};
+      const paramEntries = Object.entries(params).filter(([, v]) => v !== undefined && v !== null);
+      if (paramEntries.length > 0) {
+        const paramStr = paramEntries
+          .map(([k, v]) => `\`${k}=${typeof v === 'object' ? JSON.stringify(v) : v}\``)
+          .join(', ');
+        lines.push(`- **Dimensions & Fit:** ${paramStr}`);
+      }
+      lines.push('');
+    });
+  }
+
+  // Exact Importable Casey Project JSON Snapshot (re-importable via Load -> Import .JSON)
+  const snapshot = {
+    format: 'casey-projects',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    projects: [
+      {
+        name: projectName,
+        savedAt: new Date().toISOString(),
+        host: h,
+        tokens: state.tokens,
+        filaments: state.filaments,
+        instances: activeInstances,
+      },
+    ],
+  };
+  lines.push(
+    '<details>',
+    '<summary><strong>Reproducible Casey Project JSON</strong> (save as <code>.json</code> and import via <strong>Load → Import .JSON</strong>)</summary>',
+    '',
+    '```json',
+    JSON.stringify(snapshot, null, 2),
+    '```',
+    '',
+    '</details>',
+    ''
+  );
+
   return lines.join('\n');
 }
 
