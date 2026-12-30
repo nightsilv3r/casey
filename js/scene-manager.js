@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { createComponentMeshGroup } from './component-factory.js';
+import { buildComponentParts, createComponentMeshGroup } from './component-factory.js';
 import {
   buildBottomPlateGeometry,
   buildHostGeometry,
@@ -10,7 +10,8 @@ import {
   normalToQuaternion,
   snapToHostSurface,
 } from './host-engine.js';
-import { applyBooleanSubtractions } from './csg-engine.js';
+import { applyBooleanSubtractions, csgSubtract, csgUnion } from './csg-engine.js';
+import { makeBox } from './geometry-utils.js';
 import { buildPrintPlateItems } from './print-layout.js';
 import { MCU_PROFILES } from '../library/electronics/builders.js';
 import { emit, genInstanceId, getComponentFootprint, getFilamentColor, state } from './state.js';
@@ -20,9 +21,46 @@ export class SceneManager {
     this.canvas = canvasEl;
     this.scene = new THREE.Scene();
 
-    this.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 2000);
+    this.perspCamera = new THREE.PerspectiveCamera(40, 1, 0.5, 5000);
     // Start looking cleanly from the TOP (tiny Z offset avoids OrbitControls gimbal lock)
-    this.camera.position.set(0, 185, 0.01);
+    this.perspCamera.position.set(0, 185, 0.01);
+    this.orthoCamera = new THREE.OrthographicCamera(-120, 120, 120, -120, -2000, 4000);
+    this.orthoCamera.position.set(160, 160, 160);
+    this.camera = this.perspCamera;
+
+    // Studio Render Mode state (matches rendering.html)
+    this.studioIso = false;
+    this.studioDrift = false;
+    this.studioTableIdx = 0;
+    this.studioColorIdx = 0;
+    this.studioGalleryActive = false;
+    this._studioTableTextures = new Map();
+    this._studioClock = new THREE.Clock();
+
+    this.STUDIO_TABLE_MODES = [
+      { id: 'oak', label: 'Oak', bg: '#e6dfd5', roughness: 0.72, metalness: 0.02 },
+      { id: 'matte', label: 'Studio', bg: '#ece7df', roughness: 0.85, metalness: 0.02 },
+      { id: 'pastel', label: 'Blush', bg: '#f5ece6', roughness: 0.86, metalness: 0.02 },
+      { id: 'slate', label: 'Slate', bg: '#1c2022', roughness: 0.68, metalness: 0.04 },
+      { id: 'tron', label: 'Tron', bg: '#060b14', roughness: 0.34, metalness: 0.22 },
+      { id: 'matrix', label: 'Matrix', bg: '#040c06', roughness: 0.42, metalness: 0.16 },
+    ];
+    this.STUDIO_COLOR_MODES = [
+      { id: 'original', label: 'Original', table: 'oak', palette: null },
+      { id: 'field', label: 'Field', table: 'matte', palette: ['#f4efe6', '#ff5722', '#202426', '#ffd166'] },
+      { id: 'casey', label: 'Casey', table: 'slate', palette: ['#ecc726', '#d8e4d8', '#7c2e4d', '#2b3231'] },
+      { id: 'dmg', label: 'DMG', table: 'matte', palette: ['#e2e6e1', '#b41f5c', '#2e3438', '#566168'] },
+      { id: 'coral', label: 'Coral', table: 'oak', palette: ['#ff7a59', '#fff4e6', '#1e4d5c', '#23292b'] },
+      { id: 'bauhaus', label: 'Bauhaus', table: 'matte', palette: ['#2f66f5', '#f7f9fc', '#ffcf33', '#1c2230'] },
+      { id: 'matcha', label: 'Matcha', table: 'oak', palette: ['#8ab17d', '#f4f1ea', '#e76f51', '#264653'] },
+      { id: 'lavender', label: 'Lavender', table: 'pastel', palette: ['#b8a1f7', '#fcfbf7', '#f7c948', '#2c2738'] },
+      { id: 'mint', label: 'Mint', table: 'pastel', palette: ['#2ec4b6', '#ffffff', '#ff4d6d', '#1d2428'] },
+      { id: 'acid', label: 'Acid', table: 'matrix', palette: ['#25292b', '#c6f135', '#f0f4f1', '#ff6b35'] },
+      { id: 'cmyk', label: 'CMYK', table: 'tron', palette: ['#ffd166', '#118ab2', '#ef476f', '#073b4c'] },
+      { id: 'rams', label: 'Rams', table: 'matte', palette: ['#eae4dc', '#00a896', '#f25f5c', '#2c302e'] },
+      { id: 'mono_light', label: 'Mono Light', table: 'matte', palette: ['#f2efe9', '#dcd7ce', '#8c8881', '#242627'] },
+      { id: 'mono_dark', label: 'Mono Dark', table: 'slate', palette: ['#26292b', '#3a3f42', '#ecc726', '#141617'] },
+    ];
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
@@ -42,7 +80,7 @@ export class SceneManager {
     this.controls.panSpeed = 0.85;
     this.controls.rotateSpeed = 0.85;
     this.controls.minDistance = 25;
-    this.controls.maxDistance = 900;
+    this.controls.maxDistance = 3000;
     this.controls.target.set(0, 0, 0);
 
     // Even CAD Studio Lighting (balanced ambient/hemi + camera-attached headlamp for consistent visibility from all angles)
@@ -64,48 +102,52 @@ export class SceneManager {
 
     this.cadLights = [ambient, hemi, headLight, softBack];
 
-    // Showcase Studio Render Mode 3-Point Lighting Rig (balanced & moody — never blown out) + Grounded Shadow Catcher
+    // Photorealistic 3-Point Architectural Studio Rig + Procedural Table (matches rendering.html)
     this.studioLightGroup = new THREE.Group();
     this.studioLightGroup.visible = false;
 
-    const studioKey = new THREE.DirectionalLight(0xfff4e0, 1.45);
-    studioKey.position.set(95, 155, 105);
+    const studioBounce = new THREE.HemisphereLight('#fffaf2', '#b8afa4', 0.65);
+
+    const studioKey = new THREE.DirectionalLight('#fff5e6', 2.2);
+    studioKey.position.set(160, 320, 180);
     studioKey.castShadow = true;
-    studioKey.shadow.mapSize.set(2048, 2048);
+    studioKey.shadow.mapSize.set(4096, 4096);
     studioKey.shadow.camera.near = 20;
-    studioKey.shadow.camera.far = 520;
-    const sCam = 180;
+    studioKey.shadow.camera.far = 1400;
+    const sCam = 240;
     studioKey.shadow.camera.left = -sCam;
     studioKey.shadow.camera.right = sCam;
     studioKey.shadow.camera.top = sCam;
     studioKey.shadow.camera.bottom = -sCam;
     studioKey.shadow.bias = -0.00035;
-    studioKey.shadow.normalBias = 0.045;
-    studioKey.shadow.radius = 3.5;
+    studioKey.shadow.normalBias = 0.03;
     this.studioKeyLight = studioKey;
 
-    const studioFill = new THREE.DirectionalLight(0xb8d0f5, 0.38);
-    studioFill.position.set(-125, 78, 68);
+    const studioFill = new THREE.DirectionalLight('#dcecff', 0.75);
+    studioFill.position.set(-220, 160, -120);
 
-    const studioRim = new THREE.DirectionalLight(0xffe49e, 1.05);
-    studioRim.position.set(-65, 85, -135);
+    const studioRim = new THREE.DirectionalLight('#ffe4c4', 0.55);
+    studioRim.position.set(0, 120, -260);
 
-    const studioBounce = new THREE.HemisphereLight(0xeef2f6, 0x161224, 0.18);
-
+    this.studioTableMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.72,
+      metalness: 0.02,
+    });
     this.studioFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(900, 900),
-      new THREE.ShadowMaterial({ opacity: 0.56 })
+      new THREE.PlaneGeometry(4000, 4000),
+      this.studioTableMat
     );
     this.studioFloor.rotation.x = -Math.PI / 2;
     this.studioFloor.receiveShadow = true;
     this.studioFloor.position.y = -20;
 
     this.studioLightGroup.add(
+      studioBounce,
       studioKey,
       studioKey.target,
       studioFill,
       studioRim,
-      studioBounce,
       this.studioFloor
     );
     this.scene.add(this.studioLightGroup);
@@ -129,6 +171,8 @@ export class SceneManager {
     this.ghostGroup = new THREE.Group();
     this.printBedGroup = new THREE.Group();
     this.printBedGroup.visible = false;
+    this.studioGalleryGroup = new THREE.Group();
+    this.studioGalleryGroup.visible = false;
 
     this.scene.add(
       this.hostGroup,
@@ -140,7 +184,8 @@ export class SceneManager {
       this.instancesGroup,
       this.gizmoGroup,
       this.ghostGroup,
-      this.printBedGroup
+      this.printBedGroup,
+      this.studioGalleryGroup
     );
 
     // Pre-allocated live hover projection helper lines to the L-shaped XY ruler
@@ -399,7 +444,7 @@ export class SceneManager {
   }
 
   getActiveOrbitTarget() {
-    if (state.viewMode === 'export' || !this.bottomPlateMesh) {
+    if (this.studioGalleryActive || state.viewMode === 'export' || !this.bottomPlateMesh) {
       return new THREE.Vector3(0, 0, 0);
     }
     if (this._focusHostPart === 'bottom') {
@@ -464,8 +509,15 @@ export class SceneManager {
     if (!parent) return;
     const w = parent.clientWidth || 600;
     const h = parent.clientHeight || 500;
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    const aspect = w / h;
+    this.perspCamera.aspect = aspect;
+    this.perspCamera.updateProjectionMatrix();
+    const frustum = this._orthoFrustum || 210;
+    this.orthoCamera.left = (-frustum * aspect) / 2;
+    this.orthoCamera.right = (frustum * aspect) / 2;
+    this.orthoCamera.top = frustum / 2;
+    this.orthoCamera.bottom = -frustum / 2;
+    this.orthoCamera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
   }
 
@@ -479,7 +531,15 @@ export class SceneManager {
     if (this.instancesGroup.children.length > 0) box.expandByObject(this.instancesGroup);
 
     const target = this.getActiveOrbitTarget();
-    if (box.isEmpty()) {
+    const boxValid =
+      !box.isEmpty() &&
+      Number.isFinite(box.min.x) &&
+      Number.isFinite(box.max.x) &&
+      Number.isFinite(box.min.y) &&
+      Number.isFinite(box.max.y) &&
+      Number.isFinite(box.min.z) &&
+      Number.isFinite(box.max.z);
+    if (!boxValid) {
       this.controls.target.copy(target);
       this.camera.position.set(target.x, target.y + 185, target.z + 0.01);
       this.controls.update();
@@ -489,8 +549,8 @@ export class SceneManager {
     const size = new THREE.Vector3();
     box.getSize(size);
 
-    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
-    const aspect = Math.max(0.5, this.camera.aspect);
+    const vFovRad = THREE.MathUtils.degToRad(this.perspCamera.fov);
+    const aspect = Math.max(0.5, this.perspCamera.aspect);
     const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
 
     // Center camera & orbit pivot cleanly between Deckel and Bottom Part while framing both in view
@@ -521,8 +581,8 @@ export class SceneManager {
     const sphere = new THREE.Sphere();
     box.getBoundingSphere(sphere);
 
-    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
-    const aspect = Math.max(0.5, this.camera.aspect);
+    const vFovRad = THREE.MathUtils.degToRad(this.perspCamera.fov);
+    const aspect = Math.max(0.5, this.perspCamera.aspect);
     const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
     const minHalfFov = Math.min(vFovRad, hFovRad) / 2;
 
@@ -636,26 +696,851 @@ export class SceneManager {
     return this.studioEnvMap;
   }
 
+  _getStudioTableTexture(mode) {
+    if (this._studioTableTextures.has(mode)) return this._studioTableTextures.get(mode);
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 1024;
+    const ctx = c.getContext('2d');
+
+    if (mode === 'oak') {
+      ctx.fillStyle = '#d9c5ab';
+      ctx.fillRect(0, 0, 1024, 1024);
+      for (let y = 0; y < 1024; y += 2) {
+        const wave = Math.sin(y * 0.028) * 8 + Math.sin(y * 0.11) * 3;
+        const lum = 205 + Math.sin(y * 0.06 + wave * 0.12) * 10 + (Math.random() - 0.5) * 6;
+        ctx.fillStyle = `rgb(${lum + 10}, ${lum - 8}, ${lum - 30})`;
+        ctx.fillRect(0, y, 1024, 2);
+      }
+      ctx.strokeStyle = 'rgba(110, 86, 62, 0.10)';
+      ctx.lineWidth = 2;
+      for (let y = 256; y < 1024; y += 256) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(1024, y);
+        ctx.stroke();
+      }
+    } else if (mode === 'matte') {
+      ctx.fillStyle = '#ebe6de';
+      ctx.fillRect(0, 0, 1024, 1024);
+      for (let i = 0; i < 24000; i++) {
+        const x = Math.random() * 1024;
+        const y = Math.random() * 1024;
+        const v = 220 + Math.random() * 24;
+        ctx.fillStyle = `rgba(${v},${v - 3},${v - 7},0.22)`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+    } else if (mode === 'pastel') {
+      ctx.fillStyle = '#f5ece6';
+      ctx.fillRect(0, 0, 1024, 1024);
+      for (let i = 0; i < 20000; i++) {
+        const x = Math.random() * 1024;
+        const y = Math.random() * 1024;
+        const v = 232 + Math.random() * 18;
+        ctx.fillStyle = `rgba(${v},${v - 9},${v - 14},0.22)`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+    } else if (mode === 'tron') {
+      ctx.fillStyle = '#050a12';
+      ctx.fillRect(0, 0, 1024, 1024);
+      // Secondary micro-grid
+      ctx.strokeStyle = 'rgba(0, 210, 255, 0.14)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i <= 1024; i += 64) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 1024); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(1024, i); ctx.stroke();
+      }
+      // Glowing major Tron grid lines
+      ctx.shadowColor = '#00f0ff';
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.85)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i <= 1024; i += 256) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 1024); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(1024, i); ctx.stroke();
+      }
+      // Bright intersection nodes
+      ctx.fillStyle = '#b8faff';
+      for (let x = 0; x <= 1024; x += 256) {
+        for (let y = 0; y <= 1024; y += 256) {
+          ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.shadowBlur = 0;
+    } else if (mode === 'matrix') {
+      ctx.fillStyle = '#030a05';
+      ctx.fillRect(0, 0, 1024, 1024);
+      // Subtle phosphor-green grid
+      ctx.strokeStyle = 'rgba(0, 255, 95, 0.16)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i <= 1024; i += 128) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 1024); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(1024, i); ctx.stroke();
+      }
+      // Digital rain glyph columns
+      const glyphs = '01アイウエオカキクケコサシスセソタチツテトナニヌネノABCDEF79';
+      ctx.font = 'bold 20px monospace';
+      for (let col = 0; col < 32; col++) {
+        const x = col * 32 + 8;
+        const startRow = Math.floor(Math.random() * 24);
+        const len = 8 + Math.floor(Math.random() * 16);
+        for (let k = 0; k < len; k++) {
+          const y = ((startRow + k) % 32) * 32 + 22;
+          const head = k === len - 1;
+          const alpha = head ? 0.85 : 0.08 + (k / len) * 0.42;
+          ctx.fillStyle = head ? `rgba(185, 255, 210, ${alpha})` : `rgba(0, 255, 95, ${alpha})`;
+          ctx.fillText(glyphs[Math.floor(Math.random() * glyphs.length)], x, y);
+        }
+      }
+    } else {
+      ctx.fillStyle = '#24292b';
+      ctx.fillRect(0, 0, 1024, 1024);
+      for (let i = 0; i < 26000; i++) {
+        const x = Math.random() * 1024;
+        const y = Math.random() * 1024;
+        const v = 30 + Math.random() * 20;
+        ctx.fillStyle = `rgba(${v},${v + 3},${v + 4},0.28)`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(14, 14);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    this._studioTableTextures.set(mode, tex);
+    return tex;
+  }
+
+  _applyStudioTableMode() {
+    const tm = this.STUDIO_TABLE_MODES[this.studioTableIdx] || this.STUDIO_TABLE_MODES[0];
+    this.studioTableMat.map = this._getStudioTableTexture(tm.id);
+    this.studioTableMat.roughness = tm.roughness;
+    this.studioTableMat.metalness = tm.metalness ?? 0.02;
+    this.studioTableMat.needsUpdate = true;
+    if (state.renderMode === 'studio') {
+      this.scene.background = new THREE.Color(tm.bg);
+      this.scene.fog = null;
+    }
+    return tm;
+  }
+
+  cycleStudioTable() {
+    this.studioTableIdx = (this.studioTableIdx + 1) % this.STUDIO_TABLE_MODES.length;
+    return this._applyStudioTableMode();
+  }
+
+  cycleStudioColorMode() {
+    this.studioColorIdx = (this.studioColorIdx + 1) % this.STUDIO_COLOR_MODES.length;
+    const cm = this.STUDIO_COLOR_MODES[this.studioColorIdx];
+    this._applyRenderMaterials();
+    return cm;
+  }
+
+  getStudioAssemblyBounds() {
+    const box = new THREE.Box3();
+    if (this.studioGalleryActive && this.studioGalleryGroup.visible) {
+      box.expandByObject(this.studioGalleryGroup);
+    } else if (state.viewMode === 'export') {
+      box.expandByObject(this.printBedGroup);
+    } else {
+      if (this.hostMesh && this.hostGroup.visible) box.expandByObject(this.hostGroup);
+      if (this.bottomPlateMesh && this.bottomPlateGroup.visible) box.expandByObject(this.bottomPlateGroup);
+      if (this.instancesGroup.children.length > 0 && this.instancesGroup.visible) {
+        box.expandByObject(this.instancesGroup);
+      }
+    }
+    if (box.isEmpty()) {
+      box.setFromCenterAndSize(new THREE.Vector3(0, 0, 0), new THREE.Vector3(100, 30, 80));
+    }
+    return box;
+  }
+
+  enterStudioGallery(projects, { mode = 'saved', onPickProject = null } = {}) {
+    if (!Array.isArray(projects) || projects.length === 0) return 0;
+    if (!this._savedEditorCamera) {
+      this._savedEditorCamera = {
+        pos: this.camera.position.clone(),
+        target: this.controls.target.clone(),
+        wasIso: this.studioIso,
+        orthoFrustum: this._orthoFrustum || 210,
+        orthoZoom: this.orthoCamera.zoom,
+      };
+    }
+    this._clearGroup(this.studioGalleryGroup);
+    this.studioGalleryMode = mode;
+    this._onGalleryPickProject = onPickProject;
+    this._hoveredGalleryWrapper = null;
+
+    const savedHost = structuredClone(state.host);
+    const savedTokens = structuredClone(state.tokens);
+    const savedFilaments = structuredClone(state.filaments);
+
+    const builtDevices = [];
+    let maxW = 90;
+    let maxD = 90;
+
+    try {
+      for (const proj of projects) {
+        if (!proj || !proj.host) continue;
+        try {
+          Object.assign(state.host, savedHost, proj.host);
+          if (proj.tokens) Object.assign(state.tokens, savedTokens, proj.tokens);
+          if (Array.isArray(proj.filaments) && proj.filaments.length > 0) {
+            state.filaments.forEach((f, idx) => {
+              if (proj.filaments[idx]?.color) f.color = proj.filaments[idx].color;
+            });
+          }
+
+          const instances = Array.isArray(proj.instances) ? proj.instances : [];
+          const devGroup = new THREE.Group();
+          const hostInstances = instances.filter((i) => (i.target || 'host') === 'host');
+          const bottomInstances = instances.filter((i) => i.target === 'bottom');
+
+          const makeStdMat = (slot, isScreen = false) =>
+            new THREE.MeshStandardMaterial({
+              color: new THREE.Color(isScreen ? '#0c1317' : getFilamentColor(slot)),
+              roughness: isScreen ? 0.1 : 0.42,
+              metalness: isScreen ? 0.12 : 0.04,
+            });
+
+          // Top Shell
+          const rawHostGeo = buildHostGeometry(state.host, state.tokens, instances);
+          const finalHostGeo = applyBooleanSubtractions(rawHostGeo, hostInstances, state.tokens);
+          rawHostGeo.dispose();
+          const hostSlot = state.host.colorSlot || 1;
+          const hostMesh = new THREE.Mesh(finalHostGeo, makeStdMat(hostSlot));
+          hostMesh.userData = { isHost: true, colorSlot: hostSlot };
+          hostMesh.castShadow = true;
+          hostMesh.receiveShadow = true;
+          devGroup.add(hostMesh);
+
+          // Bottom Part
+          let botAssembledY = 0;
+          const rawBotGeo = buildBottomPlateGeometry(state.host, state.tokens, instances);
+          if (rawBotGeo) {
+            const finalBotGeo = applyBooleanSubtractions(rawBotGeo, bottomInstances, state.tokens);
+            rawBotGeo.dispose();
+            const dims = getHostDimensions(state.host, state.tokens);
+            const thick = Math.max(1.5, state.host.thickness || 4.0);
+            if (state.host.shape === 'sphere') {
+              const pct = THREE.MathUtils.clamp(state.host.sphereHeightPct ?? 50, 25, 100);
+              const flatY = dims.radius - (pct / 100) * (2 * dims.radius);
+              botAssembledY = pct <= 50.5 ? Math.max(0, flatY) - 2.4 : 0;
+            } else if (state.host.shape === 'cube') {
+              botAssembledY = -dims.cubeHeight / 2;
+            } else {
+              const tubH = Math.max(state.host.shape === 'gamepad' ? 8.4 : 7.4, (state.host.depth || 20) - thick);
+              botAssembledY = -(thick + tubH);
+            }
+            const botSlot = state.host.colorSlot || 1;
+            const botMesh = new THREE.Mesh(finalBotGeo, makeStdMat(botSlot));
+            botMesh.userData = { isBottomPlate: true, colorSlot: botSlot };
+            botMesh.position.y = botAssembledY;
+            botMesh.castShadow = true;
+            botMesh.receiveShadow = true;
+            devGroup.add(botMesh);
+          }
+
+          // Placed Components
+          for (const inst of instances) {
+            const parts = buildComponentParts(inst.componentId, inst.config, state.tokens);
+            const compGroup = new THREE.Group();
+            const inner = new THREE.Group();
+            inner.rotation.y = THREE.MathUtils.degToRad(inst.config?.rotation || 0);
+            compGroup.add(inner);
+
+            for (const p of parts) {
+              if (p.isHostCutout) {
+                p.geometry?.dispose();
+                continue;
+              }
+              const isScreen = p.previewOnly && (inst.componentId === 'oled_096' || inst.componentId === 'tft_display');
+              if (p.previewOnly && !isScreen) {
+                p.geometry?.dispose();
+                continue;
+              }
+              const slot = p.colorSlot ?? inst.config?.colorSlot ?? 1;
+              const mesh = new THREE.Mesh(p.geometry, makeStdMat(slot, isScreen));
+              mesh.userData = {
+                colorSlot: slot,
+                role: p.role || 'body',
+                previewOnly: Boolean(isScreen),
+              };
+              mesh.castShadow = true;
+              mesh.receiveShadow = true;
+              inner.add(mesh);
+            }
+
+            const n = new THREE.Vector3(...(inst.normal || [0, 1, 0])).normalize();
+            compGroup.quaternion.copy(normalToQuaternion(n));
+            const yOff = inst.target === 'bottom' ? botAssembledY : 0;
+            compGroup.position.set(inst.position[0], inst.position[1] + yOff, inst.position[2]);
+            devGroup.add(compGroup);
+          }
+
+          // Seat device cleanly at Y = 0 and center X/Z
+          const box = new THREE.Box3().setFromObject(devGroup);
+          const center = new THREE.Vector3();
+          const size = new THREE.Vector3();
+          box.getCenter(center);
+          box.getSize(size);
+          devGroup.position.set(-center.x, -box.min.y, -center.z);
+
+          const wrapper = new THREE.Group();
+          wrapper.add(devGroup);
+          wrapper.userData.galleryProject = proj;
+          builtDevices.push(wrapper);
+          maxW = Math.max(maxW, size.x);
+          maxD = Math.max(maxD, size.z);
+        } catch (err) {
+          console.warn('Skipped saved project in Render All:', proj?.name, err);
+        }
+      }
+    } finally {
+      Object.assign(state.host, savedHost);
+      Object.assign(state.tokens, savedTokens);
+      savedFilaments.forEach((f, idx) => {
+        if (state.filaments[idx]) state.filaments[idx].color = f.color;
+      });
+    }
+
+    if (builtDevices.length === 0) return 0;
+
+    // Arrange neatly in a balanced grid on the studio table
+    const count = builtDevices.length;
+    const cols = Math.ceil(Math.sqrt(count));
+    const rows = Math.ceil(count / cols);
+    const cellX = maxW + 28;
+    const cellZ = maxD + 28;
+
+    builtDevices.forEach((wrapper, idx) => {
+      const r = Math.floor(idx / cols);
+      const c = idx % cols;
+      const rowItems = r === rows - 1 ? count - r * cols : cols;
+      const gx = (c - (rowItems - 1) / 2) * cellX;
+      const gz = (r - (rows - 1) / 2) * cellZ;
+      wrapper.position.set(gx, 0, gz);
+      this.studioGalleryGroup.add(wrapper);
+    });
+
+    this.studioGalleryActive = true;
+    this.studioGalleryGroup.visible = true;
+    this.studioGalleryGroup.updateMatrixWorld(true);
+    this.hostGroup.visible = false;
+    this.bottomPlateGroup.visible = false;
+    this.instancesGroup.visible = false;
+    this.gizmoGroup.visible = false;
+    this.ghostGroup.visible = false;
+    this.printBedGroup.visible = false;
+    this.gridOverlayGroup.visible = false;
+    this.rulerGuideGroup.visible = false;
+    this.measureGroup.visible = false;
+    this.measurePreviewGroup.visible = false;
+    this.floorGrid.visible = false;
+
+    this._applyRenderMaterials();
+    this._updateStudioFloor();
+    this.setStudioCameraPreset('hero');
+    return builtDevices.length;
+  }
+
+  async enterStudioGalleryAsync(projects, { mode = 'explore', onPickProject = null, onProgress = null } = {}) {
+    if (!Array.isArray(projects) || projects.length === 0) return 0;
+    if (!this._savedEditorCamera) {
+      this._savedEditorCamera = {
+        pos: this.camera.position.clone(),
+        target: this.controls.target.clone(),
+        wasIso: this.studioIso,
+        orthoFrustum: this._orthoFrustum || 210,
+        orthoZoom: this.orthoCamera.zoom,
+      };
+    }
+    const token = (this._galleryBuildToken = (this._galleryBuildToken || 0) + 1);
+    this._clearGroup(this.studioGalleryGroup);
+    this.studioGalleryMode = mode;
+    this._onGalleryPickProject = onPickProject;
+    this._hoveredGalleryWrapper = null;
+
+    const savedHost = structuredClone(state.host);
+    const savedTokens = structuredClone(state.tokens);
+    const savedFilaments = structuredClone(state.filaments);
+
+    const builtDevices = [];
+    let maxW = 90;
+    let maxD = 90;
+
+    try {
+      for (let i = 0; i < projects.length; i++) {
+        if (this._galleryBuildToken !== token) return 0;
+        const proj = projects[i];
+        if (typeof onProgress === 'function') onProgress(i + 1, projects.length);
+        if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
+        if (this._galleryBuildToken !== token) return 0;
+        if (!proj || !proj.host) continue;
+
+        try {
+          Object.assign(state.host, savedHost, proj.host);
+          if (proj.tokens) Object.assign(state.tokens, savedTokens, proj.tokens);
+          if (Array.isArray(proj.filaments) && proj.filaments.length > 0) {
+            state.filaments.forEach((f, idx) => {
+              if (proj.filaments[idx]?.color) f.color = proj.filaments[idx].color;
+            });
+          }
+
+          const instances = Array.isArray(proj.instances) ? proj.instances : [];
+          const devGroup = new THREE.Group();
+          const hostInstances = instances.filter((inst) => (inst.target || 'host') === 'host');
+          const bottomInstances = instances.filter((inst) => inst.target === 'bottom');
+
+          const makeStdMat = (slot, isScreen = false) =>
+            new THREE.MeshStandardMaterial({
+              color: new THREE.Color(isScreen ? '#0c1317' : getFilamentColor(slot)),
+              roughness: isScreen ? 0.1 : 0.42,
+              metalness: isScreen ? 0.12 : 0.04,
+            });
+
+          const rawHostGeo = buildHostGeometry(state.host, state.tokens, instances);
+          const finalHostGeo = applyBooleanSubtractions(rawHostGeo, hostInstances, state.tokens);
+          rawHostGeo.dispose();
+          const hostSlot = state.host.colorSlot || 1;
+          const hostMesh = new THREE.Mesh(finalHostGeo, makeStdMat(hostSlot));
+          hostMesh.userData = { isHost: true, colorSlot: hostSlot };
+          hostMesh.castShadow = true;
+          hostMesh.receiveShadow = true;
+          devGroup.add(hostMesh);
+
+          let botAssembledY = 0;
+          const rawBotGeo = buildBottomPlateGeometry(state.host, state.tokens, instances);
+          if (rawBotGeo) {
+            const finalBotGeo = applyBooleanSubtractions(rawBotGeo, bottomInstances, state.tokens);
+            rawBotGeo.dispose();
+            const dims = getHostDimensions(state.host, state.tokens);
+            const thick = Math.max(1.5, state.host.thickness || 4.0);
+            if (state.host.shape === 'sphere') {
+              const pct = THREE.MathUtils.clamp(state.host.sphereHeightPct ?? 50, 25, 100);
+              const flatY = dims.radius - (pct / 100) * (2 * dims.radius);
+              botAssembledY = pct <= 50.5 ? Math.max(0, flatY) - 2.4 : 0;
+            } else if (state.host.shape === 'cube') {
+              botAssembledY = -dims.cubeHeight / 2;
+            } else {
+              const tubH = Math.max(state.host.shape === 'gamepad' ? 8.4 : 7.4, (state.host.depth || 20) - thick);
+              botAssembledY = -(thick + tubH);
+            }
+            const botSlot = state.host.colorSlot || 1;
+            const botMesh = new THREE.Mesh(finalBotGeo, makeStdMat(botSlot));
+            botMesh.userData = { isBottomPlate: true, colorSlot: botSlot };
+            botMesh.position.y = botAssembledY;
+            botMesh.castShadow = true;
+            botMesh.receiveShadow = true;
+            devGroup.add(botMesh);
+          }
+
+          for (const inst of instances) {
+            const parts = buildComponentParts(inst.componentId, inst.config, state.tokens);
+            const compGroup = new THREE.Group();
+            const inner = new THREE.Group();
+            inner.rotation.y = THREE.MathUtils.degToRad(inst.config?.rotation || 0);
+            compGroup.add(inner);
+
+            for (const p of parts) {
+              if (p.isHostCutout) {
+                p.geometry?.dispose();
+                continue;
+              }
+              const isScreen = p.previewOnly && (inst.componentId === 'oled_096' || inst.componentId === 'tft_display');
+              if (p.previewOnly && !isScreen) {
+                p.geometry?.dispose();
+                continue;
+              }
+              const slot = p.colorSlot ?? inst.config?.colorSlot ?? 1;
+              const mesh = new THREE.Mesh(p.geometry, makeStdMat(slot, isScreen));
+              mesh.userData = {
+                colorSlot: slot,
+                role: p.role || 'body',
+                previewOnly: Boolean(isScreen),
+              };
+              mesh.castShadow = true;
+              mesh.receiveShadow = true;
+              inner.add(mesh);
+            }
+
+            const n = new THREE.Vector3(...(inst.normal || [0, 1, 0])).normalize();
+            compGroup.quaternion.copy(normalToQuaternion(n));
+            const yOff = inst.target === 'bottom' ? botAssembledY : 0;
+            compGroup.position.set(inst.position[0], inst.position[1] + yOff, inst.position[2]);
+            devGroup.add(compGroup);
+          }
+
+          const box = new THREE.Box3().setFromObject(devGroup);
+          const center = new THREE.Vector3();
+          const size = new THREE.Vector3();
+          box.getCenter(center);
+          box.getSize(size);
+          devGroup.position.set(-center.x, -box.min.y, -center.z);
+
+          const wrapper = new THREE.Group();
+          wrapper.add(devGroup);
+          wrapper.userData.galleryProject = proj;
+          builtDevices.push(wrapper);
+          maxW = Math.max(maxW, size.x);
+          maxD = Math.max(maxD, size.z);
+        } catch (err) {
+          console.warn('Skipped device in Explore 10x10:', proj?.name, err);
+        }
+      }
+    } finally {
+      Object.assign(state.host, savedHost);
+      Object.assign(state.tokens, savedTokens);
+      savedFilaments.forEach((f, idx) => {
+        if (state.filaments[idx]) state.filaments[idx].color = f.color;
+      });
+    }
+
+    if (this._galleryBuildToken !== token || builtDevices.length === 0) return 0;
+
+    const count = builtDevices.length;
+    const cols = Math.ceil(Math.sqrt(count));
+    const rows = Math.ceil(count / cols);
+    const cellX = Math.min(maxW + 24, 168);
+    const cellZ = Math.min(maxD + 24, 152);
+
+    builtDevices.forEach((wrapper, idx) => {
+      const r = Math.floor(idx / cols);
+      const c = idx % cols;
+      const rowItems = r === rows - 1 ? count - r * cols : cols;
+      const gx = (c - (rowItems - 1) / 2) * cellX;
+      const gz = (r - (rows - 1) / 2) * cellZ;
+      wrapper.position.set(gx, 0, gz);
+      this.studioGalleryGroup.add(wrapper);
+    });
+
+    this.studioGalleryActive = true;
+    this.studioGalleryGroup.visible = true;
+    this.studioGalleryGroup.updateMatrixWorld(true);
+    this.hostGroup.visible = false;
+    this.bottomPlateGroup.visible = false;
+    this.instancesGroup.visible = false;
+    this.gizmoGroup.visible = false;
+    this.ghostGroup.visible = false;
+    this.printBedGroup.visible = false;
+    this.gridOverlayGroup.visible = false;
+    this.rulerGuideGroup.visible = false;
+    this.measureGroup.visible = false;
+    this.measurePreviewGroup.visible = false;
+    this.floorGrid.visible = false;
+
+    this._applyRenderMaterials();
+    this._updateStudioFloor();
+    if (!this.studioIso) this.setStudioIso(true);
+    this._orthoFrustum = 560;
+    this.resize();
+    this.setStudioCameraPreset('hero');
+    return builtDevices.length;
+  }
+
+  exitStudioGallery({ restoreCamera = true } = {}) {
+    this._galleryBuildToken = (this._galleryBuildToken || 0) + 1;
+    const wasActive = this.studioGalleryActive;
+    const savedCam = this._savedEditorCamera;
+    this._savedEditorCamera = null;
+    this._studioCamAnim = null;
+    this._cameraAnim = null;
+    this._targetAnim = null;
+
+    if (wasActive) {
+      this.studioGalleryActive = false;
+      this.studioGalleryMode = null;
+      this._onGalleryPickProject = null;
+      this._hoveredGalleryWrapper = null;
+      document.getElementById('explore-hover-hint')?.classList.remove('visible');
+      this.studioGalleryGroup.visible = false;
+      this._clearGroup(this.studioGalleryGroup);
+
+      const isExport = state.viewMode === 'export';
+      const isStudio = state.renderMode === 'studio';
+      this.hostGroup.visible = !isExport && state.host.showTopShell !== false;
+      this.bottomPlateGroup.visible = !isExport;
+      this.instancesGroup.visible = !isExport;
+      this.gizmoGroup.visible = !isExport;
+      this.ghostGroup.visible = !isExport && state.placingMode;
+      this.printBedGroup.visible = isExport;
+      this.gridOverlayGroup.visible = !isExport && !isStudio && state.showGrid;
+      this.measureGroup.visible = true;
+      this.measurePreviewGroup.visible = true;
+      this.floorGrid.visible = !isExport && !isStudio;
+      this._updateStudioFloor();
+    }
+
+    if (savedCam) {
+      this._orthoFrustum = savedCam.orthoFrustum || 210;
+      this.orthoCamera.zoom = savedCam.orthoZoom || 1.0;
+      this.orthoCamera.updateProjectionMatrix();
+      if (restoreCamera) {
+        if (this.studioIso !== savedCam.wasIso) {
+          this.setStudioIso(savedCam.wasIso);
+        }
+        this.perspCamera.position.copy(savedCam.pos);
+        this.camera.position.copy(savedCam.pos);
+        this.controls.target.copy(savedCam.target);
+        this.controls.update();
+      } else {
+        if (this.studioIso) this.setStudioIso(false);
+      }
+    }
+  }
+
+  setStudioIso(enable) {
+    const next = Boolean(enable);
+    if (this.studioIso === next) return this.studioIso;
+    this.studioIso = next;
+
+    const prevPos = this.camera.position.clone();
+    const prevTarget = this.controls.target.clone();
+    const dir = prevPos.clone().sub(prevTarget);
+    const prevDist = Math.max(20, dir.length());
+    dir.normalize();
+    const halfFovTan = Math.tan(THREE.MathUtils.degToRad(this.perspCamera.fov / 2));
+
+    if (this.studioIso) {
+      // Match exact visible vertical height of the current Perspective view -> zero zoom jump!
+      this._orthoFrustum = Math.max(40, 2 * prevDist * halfFovTan);
+      this.camera = this.orthoCamera;
+      this.orthoCamera.zoom = 1.0;
+      this.resize();
+      this.camera.position.copy(prevPos);
+    } else {
+      // Match exact visible vertical height of the current Ortho view -> zero zoom jump!
+      const currentVisH = (this._orthoFrustum || 210) / Math.max(0.05, this.orthoCamera.zoom);
+      const matchedDist = Math.max(25, Math.min(2800, currentVisH / (2 * halfFovTan)));
+      this.camera = this.perspCamera;
+      this.resize();
+      this.camera.position.copy(prevTarget).addScaledVector(dir, matchedDist);
+    }
+
+    this.controls.object = this.camera;
+    this.controls.target.copy(prevTarget);
+    this.controls.update();
+    return this.studioIso;
+  }
+
+  setStudioDrift(enable) {
+    this.studioDrift = Boolean(enable);
+    return this.studioDrift;
+  }
+
+  setStudioCameraPreset(preset) {
+    this._cameraAnim = null;
+    this._targetAnim = null;
+    const box = this.getStudioAssemblyBounds();
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    box.getCenter(center);
+    box.getSize(size);
+    const span = Math.max(size.x, size.y, size.z, 80);
+
+    let offset;
+    let orthoZoom = 1.0;
+    if (preset === 'top') {
+      // Tiny (+X, +Z) 45° diagonal offset keeps exact same azimuth as Iso hero -> zero pole-snap jump!
+      offset = new THREE.Vector3(1.5, span * 2.15, 1.5);
+      orthoZoom = 0.88;
+    } else if (preset === 'low') {
+      offset = new THREE.Vector3(-span * 1.05, span * 0.55, span * 1.25);
+      orthoZoom = 1.45;
+    } else {
+      // 'hero'
+      offset = this.studioIso
+        ? new THREE.Vector3(span * 1.4, span * 1.4, span * 1.4)
+        : new THREE.Vector3(span * 0.95, span * 1.15, span * 1.45);
+      orthoZoom = 1.05;
+    }
+
+    const startTarget = this.controls.target.clone();
+    const endTarget = center.clone();
+    const startVec = this.camera.position.clone().sub(startTarget);
+    const endVec = offset.clone();
+    const startDist = Math.max(10, startVec.length());
+    const endDist = Math.max(10, endVec.length());
+    const startDir = startVec.clone().normalize();
+    const endDir = endVec.clone().normalize();
+    const qDelta = new THREE.Quaternion().setFromUnitVectors(startDir, endDir);
+
+    this._studioCamAnim = {
+      startDir,
+      qDelta,
+      startDist,
+      endDist,
+      startTarget,
+      endTarget,
+      startZoom: this.camera.zoom,
+      endZoom: orthoZoom,
+      t: 0,
+    };
+  }
+
+  async captureStudioPNG(logoSvgEl = null, { placement = 'center' } = {}) {
+    // Capture the EXACT live WebGL canvas pixel buffer (no resize, no framing shift!)
+    this.renderer.render(this.scene, this.camera);
+    const srcCanvas = this.renderer.domElement;
+
+    let dataUrl;
+    if (!logoSvgEl) {
+      dataUrl = srcCanvas.toDataURL('image/png');
+    } else {
+      if (document.fonts && document.fonts.load) {
+        try {
+          await document.fonts.load('400 70px Shrikhand');
+        } catch {}
+      }
+
+      const out = document.createElement('canvas');
+      out.width = srcCanvas.width;
+      out.height = srcCanvas.height;
+      const ctx = out.getContext('2d');
+      ctx.drawImage(srcCanvas, 0, 0);
+
+      // Measure exact on-screen DOM position & size of the live corner logo so the PNG matches pixel-for-pixel!
+      const canvasRect = srcCanvas.getBoundingClientRect();
+      const cornerSvg = document.querySelector('#explore-corner-logo svg');
+      const liveRect = placement === 'top-left' && cornerSvg ? cornerSvg.getBoundingClientRect() : null;
+      const scaleX = out.width / (canvasRect.width || out.width);
+      const scaleY = out.height / (canvasRect.height || out.height);
+
+      let ox, oy, scale;
+      if (liveRect && liveRect.width > 0) {
+        ox = (liveRect.left - canvasRect.left) * scaleX;
+        oy = (liveRect.top - canvasRect.top) * scaleY;
+        scale = (liveRect.width * scaleX) / 360;
+      } else if (placement === 'top-left') {
+        ox = 20 * scaleX;
+        oy = 18 * scaleY;
+        scale = (166 * scaleX) / 360;
+      } else {
+        scale = Math.min(out.width * 0.36, 520) / 360;
+        ox = (out.width - 360 * scale) / 2;
+        oy = (out.height - 128 * scale) / 2;
+      }
+      const drawW = 360 * scale;
+      const drawH = 128 * scale;
+
+      if (placement === 'top-left') {
+        const cx = ox + drawW * 0.44;
+        const cy = oy + drawH * 0.46;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1.55, 1.0);
+        const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, drawH * 1.35);
+        grad.addColorStop(0, 'rgba(255, 255, 255, 0.78)');
+        grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.44)');
+        grad.addColorStop(0.75, 'rgba(255, 255, 255, 0.12)');
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, drawH * 1.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const boltPath = new Path2D('M2.5 21.5L13 7L19 14L29.5 7L19.4 24.8L13.5 18.2L6.8 24.8Z');
+      const swooshPath = new Path2D('M1 7.6C28 2.0 66 1.0 100 3.0C72 3.8 34 5.3 3 8.5Z');
+
+      const drawBolt = (drawFn) => {
+        ctx.save();
+        ctx.translate(18 + 29, 16 + 29);
+        ctx.rotate((-6 * Math.PI) / 180);
+        ctx.translate(-29, -29);
+        ctx.scale(1.82, 1.82);
+        drawFn(boltPath);
+        ctx.restore();
+      };
+      const drawWord = (drawFn) => {
+        ctx.save();
+        ctx.translate(200, 66);
+        ctx.rotate((-3 * Math.PI) / 180);
+        ctx.translate(-200, -66);
+        ctx.font = '400 70px "Shrikhand", cursive';
+        ctx.textBaseline = 'alphabetic';
+        drawFn('Casey', 88, 79);
+        ctx.restore();
+      };
+      const drawSwoosh = (drawFn) => {
+        ctx.save();
+        ctx.translate(22, 92);
+        ctx.scale(3.05, 2.35);
+        drawFn(swooshPath);
+        ctx.restore();
+      };
+
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.scale(scale, scale);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+
+      // Layer 1: Outer White Sticker Outline + Soft Drop Shadow (exact SVG stroke-widths!)
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.24)';
+      ctx.shadowBlur = 14 * scale;
+      ctx.shadowOffsetY = 5 * scale;
+      ctx.strokeStyle = '#ffffff';
+      ctx.fillStyle = '#ffffff';
+      drawBolt((p) => { ctx.lineWidth = 15; ctx.stroke(p); ctx.fill(p); });
+      drawWord((t, x, y) => { ctx.lineWidth = 15; ctx.strokeText(t, x, y); ctx.fillText(t, x, y); });
+      drawSwoosh((p) => { ctx.lineWidth = 13; ctx.stroke(p); ctx.fill(p); });
+      ctx.restore();
+
+      // Layer 2: Inner Crisp Black Outline (exact SVG stroke-widths!)
+      ctx.strokeStyle = '#0b0a10';
+      ctx.fillStyle = '#0b0a10';
+      drawBolt((p) => { ctx.lineWidth = 7.5; ctx.stroke(p); ctx.fill(p); });
+      drawWord((t, x, y) => { ctx.lineWidth = 7.5; ctx.strokeText(t, x, y); ctx.fillText(t, x, y); });
+      drawSwoosh((p) => { ctx.lineWidth = 6.5; ctx.stroke(p); ctx.fill(p); });
+
+      // Layer 3: Authentic Casey Fills
+      ctx.fillStyle = '#ecc726';
+      drawBolt((p) => ctx.fill(p));
+      ctx.fillStyle = '#ffffff';
+      drawWord((t, x, y) => ctx.fillText(t, x, y));
+      ctx.fillStyle = '#ecc726';
+      drawSwoosh((p) => ctx.fill(p));
+
+      ctx.restore();
+      dataUrl = out.toDataURL('image/png');
+    }
+
+    const a = document.createElement('a');
+    a.download = `casey-${placement === 'top-left' ? 'explore' : 'studio'}-${this.studioIso ? 'iso-' : ''}${Date.now()}.png`;
+    a.href = dataUrl;
+    a.click();
+  }
+
   _updateStudioFloor() {
     if (!this.studioFloor) return;
-    if (state.viewMode === 'export') {
+    if (!this.studioGalleryActive && state.viewMode === 'export') {
       this.studioFloor.position.y = -1.5;
       return;
     }
-    const box = new THREE.Box3();
-    if (this.hostMesh && this.hostGroup.visible) box.expandByObject(this.hostGroup);
-    if (this.bottomPlateMesh && this.bottomPlateGroup.visible) box.expandByObject(this.bottomPlateGroup);
-    if (this.instancesGroup.children.length > 0 && this.instancesGroup.visible) {
-      box.expandByObject(this.instancesGroup);
-    }
+    const box = this.getStudioAssemblyBounds();
     const minY = box.isEmpty() ? -20 : box.min.y;
     this.studioFloor.position.y = minY - 0.12;
 
-    // Keep key-light shadow frustum centered on the active hardware assembly
+    // Keep key-light shadow frustum centered & fitted on the active hardware assembly
     if (this.studioKeyLight && !box.isEmpty()) {
       const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
       box.getCenter(center);
-      this.studioKeyLight.position.set(center.x + 95, center.y + 155, center.z + 105);
+      box.getSize(size);
+      const rad = Math.max(size.x, size.y, size.z, 100) * 1.45;
+      this.studioKeyLight.shadow.camera.left = -rad;
+      this.studioKeyLight.shadow.camera.right = rad;
+      this.studioKeyLight.shadow.camera.top = rad;
+      this.studioKeyLight.shadow.camera.bottom = -rad;
+      this.studioKeyLight.shadow.camera.far = Math.max(1400, rad * 5);
+      this.studioKeyLight.shadow.camera.updateProjectionMatrix();
+      this.studioKeyLight.position.set(center.x + rad * 0.9, center.y + rad * 1.75, center.z + rad * 1.0);
       this.studioKeyLight.target.position.copy(center);
       this.studioKeyLight.target.updateMatrixWorld();
     }
@@ -665,13 +1550,24 @@ export class SceneManager {
     const mode = state.renderMode || 'simple';
     const isWire = mode === 'wireframe';
     const isStudio = mode === 'studio';
-    const groups = [this.hostGroup, this.bottomPlateGroup, this.instancesGroup, this.printBedGroup];
+    const colorMode = this.STUDIO_COLOR_MODES[this.studioColorIdx] || this.STUDIO_COLOR_MODES[0];
+    const overridePalette = isStudio && colorMode.palette ? colorMode.palette : null;
+
+    const groups = [
+      this.hostGroup,
+      this.bottomPlateGroup,
+      this.instancesGroup,
+      this.printBedGroup,
+      this.studioGalleryGroup,
+    ];
     for (const grp of groups) {
       grp.traverse((obj) => {
         if (!obj.isMesh || !obj.material) return;
         const isBuildPlate = grp === this.printBedGroup && !obj.castShadow;
         const isShell = Boolean(obj.userData?.isHost || obj.userData?.isBottomPlate);
         const isCap = obj.userData?.role === 'cap';
+        const isPreview = Boolean(obj.userData?.previewOnly);
+        const slot = Number(obj.userData?.colorSlot || 1);
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
           if (!m.isMeshStandardMaterial) continue;
@@ -679,6 +1575,17 @@ export class SceneManager {
             m.userData._cadRoughness = m.roughness;
             m.userData._cadMetalness = m.metalness;
           }
+          if (m.userData._cadColor === undefined && m.color) {
+            m.userData._cadColor = m.color.clone();
+          }
+
+          if (overridePalette && !isBuildPlate && !isPreview && m.color) {
+            const hex = overridePalette[(Math.max(1, slot) - 1) % overridePalette.length];
+            m.color.set(hex);
+          } else if (m.userData._cadColor && m.color) {
+            m.color.copy(m.userData._cadColor);
+          }
+
           if (isWire) {
             m.wireframe = !isBuildPlate;
             m.envMapIntensity = 0.0;
@@ -690,21 +1597,26 @@ export class SceneManager {
               m.envMapIntensity = 0.4;
               m.roughness = 0.72;
               m.metalness = 0.18;
+            } else if (isPreview) {
+              // Glossy OLED/glass preview elements
+              m.envMapIntensity = 0.95;
+              m.roughness = 0.1;
+              m.metalness = 0.12;
             } else if (isShell) {
-              // Textured matte-satin FDM enclosure filament
-              m.envMapIntensity = 0.68;
-              m.roughness = 0.44;
-              m.metalness = 0.06;
+              // Photorealistic satin 3D-printed filament (matches rendering.html)
+              m.envMapIntensity = 0.72;
+              m.roughness = 0.42;
+              m.metalness = 0.03;
             } else if (isCap) {
-              // Sleek injection-molded satin PBT/ABS keycaps & knobs
-              m.envMapIntensity = 0.82;
-              m.roughness = 0.30;
-              m.metalness = 0.08;
+              // Sleek satin PBT/ABS keycaps & knobs
+              m.envMapIntensity = 0.80;
+              m.roughness = 0.34;
+              m.metalness = 0.05;
             } else {
               // Engineering polymer bezels, mounts & hardware accents
-              m.envMapIntensity = 0.78;
-              m.roughness = 0.36;
-              m.metalness = 0.14;
+              m.envMapIntensity = 0.76;
+              m.roughness = 0.38;
+              m.metalness = 0.08;
             }
           } else {
             m.wireframe = false;
@@ -728,21 +1640,28 @@ export class SceneManager {
 
     if (isStudio) {
       this.scene.environment = this._ensureStudioEnvMap();
+      this.scene.environmentIntensity = 0.72;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 0.92;
+      this.renderer.toneMappingExposure = 1.06;
+      this._applyStudioTableMode();
     } else {
+      if (this.studioGalleryActive) this.exitStudioGallery();
+      if (this.studioIso) this.setStudioIso(false);
+      this.studioDrift = false;
+      this._studioCamAnim = null;
       this.scene.environment = null;
+      this.scene.background = null;
+      this.scene.fog = null;
       this.renderer.toneMapping = THREE.NoToneMapping;
       this.renderer.toneMappingExposure = 1.0;
     }
 
     this.canvas.parentElement?.classList.toggle('render-mode', isStudio);
     this.floorGrid.visible = !isExport && !isStudio;
-    this.gridOverlayGroup.visible = !isExport && state.showGrid;
+    this.gridOverlayGroup.visible = !isExport && !isStudio && state.showGrid;
     this._applyRenderMaterials();
     if (isStudio) {
       this._updateStudioFloor();
-      // If looking straight top-down, glide smoothly to a flattering 3/4 hero angle to show off lighting & shadows
       if (animateCamera && !isExport) {
         const target = this.getActiveOrbitTarget();
         const dir = this.camera.position.clone().sub(target).normalize();
@@ -875,10 +1794,15 @@ export class SceneManager {
       if (Math.abs(inst.normal?.[1] ?? 1) < 0.7) continue;
 
       const board = MCU_PROFILES[inst.config?.variants?.board ?? 'pro_micro'] ?? MCU_PROFILES.pico;
-      const standoffH = inst.config?.params?.standoffHeight ?? 4.0;
-      const usbX = board.usbOffsetX ?? 0;
+      const reverseBoard = Boolean(inst.config?.variants?.reverseBoard);
+      const rawStandoffH = inst.config?.params?.standoffHeight ?? 4.0;
+      const standoffH = reverseBoard ? Math.max(rawStandoffH, board.usbH + 0.4) : rawStandoffH;
+      const usbX = reverseBoard ? -(board.usbOffsetX ?? 0) : (board.usbOffsetX ?? 0);
       const usbHeightOffset = inst.config?.params?.usbHeightOffset ?? 0;
-      const usbCenterY = 1.6 + standoffH + board.pcbT + board.usbH / 2 + usbHeightOffset;
+      const usbBottomY = reverseBoard
+        ? 1.6 + standoffH - board.usbH
+        : 1.6 + standoffH + board.pcbT;
+      const usbCenterY = usbBottomY + board.usbH / 2 + usbHeightOffset;
       const rotRad = THREE.MathUtils.degToRad(inst.config?.rotation ?? 0);
       const dirX = Math.sin(rotRad);
       const dirZ = Math.cos(rotRad);
@@ -945,7 +1869,7 @@ export class SceneManager {
     this._clearGroup(this.hostGroup);
     this._clearGroup(this.bottomPlateGroup);
 
-    const rawHostGeo = buildHostGeometry(state.host, state.tokens);
+    let rawHostGeo = buildHostGeometry(state.host, state.tokens);
 
     // Keep an invisible collider mesh of the un-subtracted host so placement raycasting works even over holes
     if (this.rawHostCollider) {
@@ -954,6 +1878,69 @@ export class SceneManager {
     this.rawHostCollider = new THREE.Mesh(rawHostGeo.clone());
     this.rawHostCollider.userData.target = 'host';
     this.rawHostCollider.updateMatrixWorld(true);
+
+    // Automatic mating Deckel Trigger Lip + Alignment-Lip Clearance Notch for Bottom Tub Shoulder Triggers!
+    // When a Shoulder Trigger is placed on the Bottom Tub, its open-top U-notch opens the rim so the trigger
+    // drops straight in from above — here the Top Deckel automatically grows the matching downward retaining lip
+    // that closes the U-notch 0.35 mm above the trigger paddle AND notches its inner alignment lip for clearance!
+    const wallsOnBottom =
+      state.host.boxMode && (state.host.wallsOn || 'bottom') === 'bottom' && state.host.shape !== 'sphere';
+    if (wallsOnBottom) {
+      const bottomTriggers = state.instances.filter(
+        (i) => i.target === 'bottom' && i.componentId === 'shoulder_trigger'
+      );
+      if (bottomTriggers.length > 0) {
+        const dims = getHostDimensions(state.host, state.tokens);
+        const thick = Math.max(1.5, state.host.thickness);
+        const wall = Math.max(1.2, state.host.wall);
+        const tubH =
+          state.host.shape === 'cube'
+            ? Math.max(7.4, dims.cubeHeight - thick)
+            : Math.max(state.host.shape === 'gamepad' ? 8.4 : 7.4, state.host.depth - thick);
+        const deckelTopY = state.host.shape === 'cube' ? dims.cubeHeight / 2 - thick : -thick;
+
+        const deckelNotches = [];
+        const deckelLips = [];
+        for (const inst of bottomTriggers) {
+          const nx = inst.normal?.[0] ?? 0;
+          const nz = inst.normal?.[2] ?? 1;
+          const nLen = Math.hypot(nx, nz);
+          if (nLen < 0.1) continue;
+          const ang = Math.atan2(nx / nLen, nz / nLen);
+
+          const count = Number(inst.config?.variants?.triggerCount ?? 1) === 2 ? 2 : 1;
+          const trigW = Math.max(12, inst.config?.params?.triggerWidth ?? 24.0);
+          const trigH = Math.max(4.0, inst.config?.params?.triggerHeight ?? 6.0);
+          const stackGap = Math.max(0.8, inst.config?.params?.triggerSpacing ?? 1.6);
+          const totalTrigSpan = count === 2 ? trigH * 2 + stackGap : trigH;
+          const slotW = trigW + 0.7;
+          const trigCenterYInDeckel = deckelTopY - (tubH - inst.position[1]);
+          const trigTopYInDeckel = trigCenterYInDeckel + totalTrigSpan / 2;
+
+          // 1. Notch the Deckel's inner alignment lip behind the trigger so it never collides with trigger wings
+          const notch = makeBox(slotW + 4.0, 3.4, 5.2, 0, deckelTopY - 3.2, -(wall + 2.5));
+          notch.rotateY(ang);
+          notch.translate(inst.position[0], 0, inst.position[2]);
+          deckelNotches.push(notch);
+
+          // 2. Grow the mating downward Trigger Lip on the Deckel closing the U-notch 0.35 mm above the trigger!
+          const lipBottomY = trigTopYInDeckel + 0.35;
+          const lipDropH = deckelTopY - lipBottomY;
+          if (lipDropH > 0.3) {
+            const lipTab = makeBox(slotW - 0.5, lipDropH + 0.35, wall, 0, lipBottomY, -wall / 2);
+            lipTab.rotateY(ang);
+            lipTab.translate(inst.position[0], 0, inst.position[2]);
+            deckelLips.push(lipTab);
+          }
+        }
+        if (deckelNotches.length > 0) {
+          rawHostGeo = csgSubtract(rawHostGeo, deckelNotches);
+        }
+        if (deckelLips.length > 0) {
+          rawHostGeo = csgUnion([rawHostGeo, ...deckelLips]);
+        }
+      }
+    }
 
     // Apply CSG boolean subtractions for all Top Shell instances
     // + mirror USB wall cutouts from Bottom-Part MCU Trays only when high walls are on the Top Shell!
@@ -1119,23 +2106,31 @@ export class SceneManager {
 
     // Also show matching snap grid on the Bottom Part in Box Mode (floor + underside + Bottom Tub outer side walls, or lower hemisphere)
     if (this.bottomPlateMesh) {
-      if (state.host.shape === 'square' || state.host.shape === 'circle' || state.host.shape === 'cube') {
+      if (
+        state.host.shape === 'square' ||
+        state.host.shape === 'circle' ||
+        state.host.shape === 'cube' ||
+        state.host.shape === 'gamepad'
+      ) {
         const dims = getHostDimensions(state.host, state.tokens);
+        const isErgoGamepad =
+          state.host.shape === 'gamepad' && (state.host.gamepadBottom || 'flat') === 'ergonomic';
+        const bottomFloorY = isErgoGamepad ? (wallsOnBottom ? 3.2 : 5.2) : 2.4;
         const tubH =
           state.host.shape === 'cube'
             ? Math.max(7.4, dims.cubeHeight - state.host.thickness)
-            : Math.max(7.4, state.host.depth - state.host.thickness);
+            : Math.max(state.host.shape === 'gamepad' ? 8.4 : 7.4, state.host.depth - state.host.thickness);
         const gridHost =
           state.host.shape === 'cube' ? { ...state.host, shape: 'square' } : state.host;
         const bottomGrid = createHostGridHelper(gridHost, state.tokens, {
           includeSides: wallsOnBottom,
-          sideRange: [0, Math.max(2, tubH - 2.4)],
-          bottomY: -2.4,
+          sideRange: [0, Math.max(2, tubH - bottomFloorY)],
+          bottomY: -bottomFloorY,
           showMmLabels: state.showGridMm,
         });
         bottomGrid.position.set(
           this.bottomPlateOffset.x,
-          this.bottomPlateOffset.y + 2.4,
+          this.bottomPlateOffset.y + bottomFloorY,
           this.bottomPlateOffset.z
         );
         this.gridOverlayGroup.add(bottomGrid);
@@ -1241,7 +2236,7 @@ export class SceneManager {
     let axisZ;
     let guideY;
 
-    if (h.shape === 'square' || h.shape === 'cube') {
+    if (h.shape === 'square' || h.shape === 'cube' || h.shape === 'gamepad') {
       axisX = -(dims.width / 2) - 1.4;
       axisZ = dims.depth / 2 + 1.4;
       const wallsOnBottom = h.boxMode && (h.wallsOn || 'bottom') === 'bottom';
@@ -1981,12 +2976,25 @@ export class SceneManager {
     return null;
   }
 
+  _pickGalleryWrapper(e) {
+    if (!this.studioGalleryActive || !this.studioGalleryGroup.visible) return null;
+    this._updatePointer(e);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects(this.studioGalleryGroup.children, true);
+    if (hits.length === 0) return null;
+    let cur = hits[0].object;
+    while (cur && cur.parent !== this.studioGalleryGroup) cur = cur.parent;
+    return cur && cur.parent === this.studioGalleryGroup ? cur : null;
+  }
+
   _bindPointerEvents() {
     this.canvas.addEventListener('pointerdown', (e) => {
       this._cameraAnim = null;
       this._targetAnim = null;
+      this._studioCamAnim = null;
       this._gizmoFallbackInstId = null;
       this._pointerDownPos = { x: e.clientX, y: e.clientY };
+      if (this.studioGalleryActive) return;
       if (state.viewMode === 'export' || e.button !== 0 || state.placingMode || state.measureMode) return;
 
       this._updatePointer(e);
@@ -2047,6 +3055,34 @@ export class SceneManager {
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
+      if (this.studioGalleryActive) {
+        const hintEl = document.getElementById('explore-hover-hint');
+        const hintText = document.getElementById('explore-hover-hint-text');
+        if (e.buttons !== 0 || !this._onGalleryPickProject) {
+          hintEl?.classList.remove('visible');
+          return;
+        }
+        const hit = this._pickGalleryWrapper(e);
+        if (this._hoveredGalleryWrapper && this._hoveredGalleryWrapper !== hit) {
+          this._hoveredGalleryWrapper.position.y = 0;
+        }
+        this._hoveredGalleryWrapper = hit;
+        if (hit && hit.userData.galleryProject) {
+          hit.position.y = 6;
+          this.canvas.style.cursor = 'pointer';
+          if (hintEl && hintText) {
+            const rect = this.canvas.parentElement.getBoundingClientRect();
+            hintText.textContent = `Open ${hit.userData.galleryProject.name || 'Design'} in Casey`;
+            hintEl.style.left = `${e.clientX - rect.left}px`;
+            hintEl.style.top = `${e.clientY - rect.top}px`;
+            hintEl.classList.add('visible');
+          }
+        } else {
+          this.canvas.style.cursor = 'grab';
+          hintEl?.classList.remove('visible');
+        }
+        return;
+      }
       if (state.viewMode === 'export') {
         this.canvas.style.cursor = 'default';
         return;
@@ -2232,7 +3268,18 @@ export class SceneManager {
       return true;
     };
 
-    window.addEventListener('pointerup', () => {
+    window.addEventListener('pointerup', (e) => {
+      if (this.studioGalleryActive && this._onGalleryPickProject && this._pointerDownPos && e.button === 0) {
+        const dist = Math.hypot(e.clientX - this._pointerDownPos.x, e.clientY - this._pointerDownPos.y);
+        this._pointerDownPos = null;
+        if (dist <= 5) {
+          const hit = this._pickGalleryWrapper(e);
+          if (hit && hit.userData.galleryProject) {
+            this._onGalleryPickProject(hit.userData.galleryProject);
+            return;
+          }
+        }
+      }
       finishDrag();
     });
 
@@ -2550,6 +3597,29 @@ export class SceneManager {
 
   _animate() {
     requestAnimationFrame(() => this._animate());
+    const dt = Math.min(0.05, this._studioClock ? this._studioClock.getDelta() : 0.016);
+
+    // Smooth spherical-arc Studio camera preset glide (supports both Perspective & Ortho Iso zoom)
+    if (this._studioCamAnim) {
+      const a = this._studioCamAnim;
+      a.t = Math.min(1, a.t + dt * 2.4);
+      const ease = 1 - Math.pow(1 - a.t, 3);
+      const target = new THREE.Vector3().lerpVectors(a.startTarget, a.endTarget, ease);
+      const qStep = new THREE.Quaternion().slerpQuaternions(new THREE.Quaternion(), a.qDelta, ease);
+      const dir = a.startDir.clone().applyQuaternion(qStep).normalize();
+      const dist = THREE.MathUtils.lerp(a.startDist, a.endDist, ease);
+      this.controls.target.copy(target);
+      this.camera.position.copy(target).addScaledVector(dir, dist);
+      if (this.studioIso) {
+        this.camera.zoom = THREE.MathUtils.lerp(a.startZoom, a.endZoom, ease);
+        this.camera.updateProjectionMatrix();
+      }
+      if (a.t >= 1) this._studioCamAnim = null;
+    } else if (this.studioDrift && state.renderMode === 'studio') {
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.22);
+      this.camera.position.copy(this.controls.target).add(offset);
+    }
 
     // Smooth orbit pivot glide when focusing Deckel vs Bottom Part
     if (this._targetAnim) {

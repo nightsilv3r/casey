@@ -7,6 +7,21 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  */
 export function normalizeGeometry(geo) {
   let g = geo.index ? geo.toNonIndexed() : geo.clone();
+  // Sanitize any NaN/Infinity positions from degenerate CSG or extrusions so bounding boxes never become NaN
+  const pos = g.attributes.position;
+  if (pos) {
+    let fixed = false;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+        pos.setXYZ(i, 0, 0, 0);
+        fixed = true;
+      }
+    }
+    if (fixed) pos.needsUpdate = true;
+  }
   if (!g.attributes.normal) {
     g.computeVertexNormals();
   }

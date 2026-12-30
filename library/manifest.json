@@ -801,6 +801,241 @@
       ]
     },
     {
+      "id": "shoulder_trigger",
+      "category": "inputs",
+      "name": "Shoulder Trigger",
+      "description": "Captive L/R shoulder trigger for flat or curved case borders with internal 6×6 mm tactile switch cradle for a crisp click.",
+      "footprint": [
+        1.5,
+        1
+      ],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "hasCapColor": true,
+      "defaultCapColorSlot": 3,
+      "variants": [
+        {
+          "id": "triggerCount",
+          "label": "Triggers",
+          "type": "select",
+          "default": "1",
+          "options": [
+            {
+              "value": "1",
+              "label": "Single (L1)"
+            },
+            {
+              "value": "2",
+              "label": "Dual (L1+L2)"
+            }
+          ]
+        },
+        {
+          "id": "triggerStyle",
+          "label": "Trigger Profile",
+          "type": "select",
+          "default": "curved",
+          "options": [
+            {
+              "value": "curved",
+              "label": "Curved"
+            },
+            {
+              "value": "flat",
+              "label": "Flat"
+            }
+          ]
+        },
+        {
+          "id": "switchHeight",
+          "label": "Switch Height",
+          "type": "select",
+          "default": "5.0",
+          "options": [
+            {
+              "value": "4.3",
+              "label": "4.3 mm"
+            },
+            {
+              "value": "5.0",
+              "label": "5.0 mm"
+            },
+            {
+              "value": "6.0",
+              "label": "6.0 mm"
+            }
+          ]
+        },
+        {
+          "id": "previewOnlyCap",
+          "label": "Preview-Only Cap",
+          "type": "checkbox",
+          "default": false
+        }
+      ],
+      "params": [
+        {
+          "id": "triggerWidth",
+          "label": "Width (mm)",
+          "type": "number",
+          "default": 24,
+          "min": 14,
+          "max": 44,
+          "step": 1
+        },
+        {
+          "id": "triggerHeight",
+          "label": "Height (mm)",
+          "type": "number",
+          "default": 6.0,
+          "min": 4.0,
+          "max": 14,
+          "step": 0.5
+        },
+        {
+          "id": "triggerSpacing",
+          "label": "Stack Gap (mm)",
+          "type": "number",
+          "default": 1.6,
+          "min": 0.8,
+          "max": 6.0,
+          "step": 0.2,
+          "showWhen": {
+            "triggerCount": "2"
+          }
+        },
+        {
+          "id": "protrusion",
+          "label": "Protrusion (mm)",
+          "type": "number",
+          "default": 2.4,
+          "min": 1.0,
+          "max": 7,
+          "step": 0.5
+        },
+        {
+          "id": "curveRadius",
+          "label": "Curve Radius (mm)",
+          "type": "number",
+          "default": 31,
+          "min": 15,
+          "max": 80,
+          "step": 1,
+          "showWhen": {
+            "triggerStyle": "curved"
+          }
+        }
+      ]
+    },
+    {
+      "id": "freeform_button",
+      "category": "inputs",
+      "name": "Freeform Button",
+      "description": "Top-down captive 6×6 mm tactile button in any shape (Circle, Box, Pill, Star, Heart, Triangle, Hexagon, Octagon, Diamond, Plus) with flush bezel & optional icon.",
+      "footprint": [
+        1,
+        1
+      ],
+      "defaultMode": "positive",
+      "defaultColorSlot": 1,
+      "hasCapColor": true,
+      "defaultCapColorSlot": 2,
+      "variants": [
+        {
+          "id": "btnShape",
+          "label": "Button Shape",
+          "type": "select",
+          "default": "star",
+          "options": [
+            { "value": "circle", "label": "Circle / Oval" },
+            { "value": "box", "label": "Box (Sharp / Rounded)" },
+            { "value": "pill", "label": "Pill / Start-Select" },
+            { "value": "star", "label": "Star (5-Point)" },
+            { "value": "heart", "label": "Heart" },
+            { "value": "triangle", "label": "Triangle / Play" },
+            { "value": "hexagon", "label": "Hexagon" },
+            { "value": "octagon", "label": "Octagon" },
+            { "value": "diamond", "label": "Diamond" },
+            { "value": "plus", "label": "Cross / Plus" }
+          ]
+        },
+        {
+          "id": "headerFit",
+          "label": "Header Fit",
+          "type": "select",
+          "default": "press_fit",
+          "options": [
+            { "value": "press_fit", "label": "Press-Fit" },
+            { "value": "screws", "label": "2× M2" },
+            { "value": "glue", "label": "Glue" }
+          ]
+        },
+        {
+          "id": "switchHeight",
+          "label": "Switch Height",
+          "type": "select",
+          "default": "5.0",
+          "options": [
+            { "value": "4.3", "label": "4.3 mm" },
+            { "value": "5.0", "label": "5.0 mm" },
+            { "value": "6.0", "label": "6.0 mm" }
+          ]
+        },
+        {
+          "id": "previewOnlyCap",
+          "label": "Preview-Only Cap",
+          "type": "checkbox",
+          "default": false
+        },
+        { "id": "capIconKind", "label": "Button Icon", "type": "hidden", "default": "none" },
+        { "id": "capIconValue", "label": "Button Icon Value", "type": "hidden", "default": "bolt" },
+        { "id": "capIconStyle", "label": "Button Icon Style", "type": "hidden", "default": "etch" },
+        { "id": "capIconColorSlot", "label": "Button Icon Color", "type": "hidden", "default": 1 },
+        { "id": "capIconFont", "label": "Button Font", "type": "hidden", "default": "Roboto Flex" }
+      ],
+      "params": [
+        {
+          "id": "btnWidth",
+          "label": "Width (mm)",
+          "type": "number",
+          "default": 16,
+          "min": 7,
+          "max": 48,
+          "step": 0.5
+        },
+        {
+          "id": "btnDepth",
+          "label": "Depth (mm)",
+          "type": "number",
+          "default": 16,
+          "min": 7,
+          "max": 48,
+          "step": 0.5
+        },
+        {
+          "id": "capHeight",
+          "label": "Cap Height (mm)",
+          "type": "number",
+          "default": 3.2,
+          "min": 1.2,
+          "max": 10,
+          "step": 0.2
+        },
+        {
+          "id": "cornerRadius",
+          "label": "Corner Radius (mm)",
+          "type": "number",
+          "default": 2.0,
+          "min": 0,
+          "max": 16,
+          "step": 0.5,
+          "showWhen": {
+            "btnShape": "box"
+          }
+        }
+      ]
+    },
+    {
       "id": "ultrasonic_hcsr04",
       "category": "sensors",
       "name": "Ultrasonic HC-SR04",
@@ -1232,6 +1467,12 @@
           }
         },
         {
+          "id": "reverseBoard",
+          "label": "Reverse Board",
+          "type": "checkbox",
+          "default": false
+        },
+        {
           "id": "alignWithWall",
           "label": "Align to Wall",
           "type": "checkbox",
@@ -1505,6 +1746,12 @@
           "label": "Flush Cutout",
           "type": "checkbox",
           "default": true
+        },
+        {
+          "id": "embedPrintOver",
+          "label": "Embedded (Print-Over)",
+          "type": "checkbox",
+          "default": false
         }
       ],
       "params": [

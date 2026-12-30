@@ -297,6 +297,7 @@ export function buildMxKey(cfg, tokens) {
   return parts;
 }
 
+
 /**
  * Rotary Encoder EC11 (Datasheet-Accurate Mount):
  * - Top 2.5 mm bushing collar with exact Ø7.2 mm M7 shaft bore so the hex nut threads cleanly.
@@ -438,6 +439,7 @@ export function buildRotaryEncoder(cfg, tokens) {
   return parts;
 }
 
+
 /**
  * Unified Push Button (6×6 & 12×12 Tactile, Ø12 & Ø16 Panel-Mount, Ø24 & Ø30 Sanwa Arcade):
  * Flush Y <= 0 housing with datasheet-accurate bores, underside tactile pockets, and etched graphic grooves.
@@ -542,6 +544,7 @@ export function buildTactileButton(cfg, tokens) {
   return parts;
 }
 
+
 /**
  * Slide Potentiometer (Fader):
  * Flush Y <= 0 mounting frame + 3.0 mm travel slot + etched graphic groove + optional concave fader cap.
@@ -586,6 +589,7 @@ export function buildPotentiometer(cfg, tokens) {
 
   return parts;
 }
+
 
 /**
  * Gamepad D-Pad (4× 6×6 mm Tactile Push Buttons — Top-Down 3-Step Assembly!):
@@ -1066,6 +1070,7 @@ export function buildGamepadDpad(cfg, tokens = {}) {
   return parts;
 }
 
+
 /**
  * Rotary Potentiometer (Poti — WH148 16mm, Alpha 9mm RV09, Alpha 24mm):
  * - Flush Y <= 0 mounting plate with exact 2.5 mm threaded bushing grip + underside body relief
@@ -1182,6 +1187,7 @@ export function buildRotaryPoti(cfg, tokens = {}) {
 
   return parts;
 }
+
 
 /**
  * Simple Switch Mount (Toggle 6 mm MTS-102, Mini Slide SS12D00, Rocker KCD1):
@@ -1364,5 +1370,583 @@ export function buildSwitchMount(cfg, tokens = {}) {
       role: 'cap',
     });
   }
+  return parts;
+}
+
+
+/**
+ * Tactile Shoulder / Trigger Button (L / R / L1 / R1) — Real-World Support-Free 3D-Printable Assembly:
+ * - Through-wall slot cutout (+0.35 mm FDM sliding clearance)
+ * - Open-top 6×6 mm tactile switch cradle with 45° support-free underside gusset (drop switch in from top!)
+ * - 100% flat-printable captive trigger paddle (Flat or Curved arc profile) with full-height inner retention
+ *   wings and integrated rear contact pad so the entire cap prints flat on the bed with ZERO supports!
+ */
+export function buildShoulderTrigger(cfg, tokens = {}) {
+  const parts = [];
+  const count = Number(cfg.variants?.triggerCount ?? 1) === 2 ? 2 : 1;
+  const isCurved = (cfg.variants?.triggerStyle ?? 'curved') === 'curved';
+  const swH = Number(cfg.variants?.switchHeight ?? 5.0);
+  const previewOnlyCap = Boolean(cfg.variants?.previewOnlyCap);
+
+  const trigW = Math.max(12, cfg.params.triggerWidth ?? 24.0);
+  const trigH = Math.max(4.0, cfg.params.triggerHeight ?? 6.0);
+  const stackGap = Math.max(0.8, cfg.params.triggerSpacing ?? 1.6);
+  const protrusion = Math.max(1.0, cfg.params.protrusion ?? 2.4);
+  const curveR = Math.max(trigW * 0.65, cfg.params.curveRadius ?? 31.0);
+  const wallT = Math.max(1.8, tokens.hostThickness ? Math.min(4.0, tokens.hostThickness) : 2.4);
+  const clr = 0.35; // Smooth FDM sliding clearance per side
+
+  const pitchZ = trigH + stackGap;
+  const zOffsets = count === 2 ? [-pitchZ / 2, pitchZ / 2] : [0];
+  const totalTrigSpan = count === 2 ? trigH * 2 + stackGap : trigH;
+
+  const slotW = trigW + clr * 2;
+  const slotH = totalTrigSpan + clr * 2;
+  const sagitta = isCurved
+    ? curveR - Math.sqrt(Math.max(1, curveR * curveR - Math.pow(Math.min(curveR * 0.88, slotW / 2), 2)))
+    : 0;
+  const cutDepth = Math.max(wallT + sagitta + 2.5, (cfg.skirtDepth ?? 3.0) + sagitta + 2.0);
+
+  // 1. Open-top U-notch cutout through the wall (extends upward in -Z to the rim so both switch & trigger(s) drop straight in from above!)
+  const notchExtraTop = 14.0;
+  const notchH = slotH + notchExtraTop;
+  const slotCut = extrudeVertical(
+    roundedRectShape(slotW, notchH, Math.min(1.4, trigH * 0.25)),
+    cutDepth + 2.5,
+    -cutDepth,
+    false
+  );
+  // Shift toward -Z (upward) so the bottom of the U-notch sits at exact +slotH/2 and the top opens cleanly through the wall rim
+  slotCut.translate(0, 0, -notchExtraTop / 2);
+  parts.push({ geometry: slotCut, isHostCutout: true, role: 'cutout' });
+
+  // 2. Low-Profile Support-Free Open-Top 6×6 mm Tactile Switch Cradle(s) (1 or 2 stacked!)
+  const swBodyH = 3.5;
+  const swGap = 6.2; // 6.0 mm switch + 0.2 mm FDM fit
+  const flangeFrontY = -wallT - 0.15;
+  const flangeBackY = -wallT - 1.15; // Lean 1.0 mm captive retention flange
+  const plungerTipY = flangeBackY - 0.55; // Compact switch contact gap
+  const swBaseY = plungerTipY - swH;
+  const backWallT = 1.4;
+  const cradleBackY = swBaseY - backWallT;
+  const cradleDepthY = Math.max(3.2, -wallT + 0.4 - cradleBackY);
+  const cradleW = swGap + 2.8; // 9.0 mm outer width
+  const shelfT = 1.1;
+  const lowestZ = zOffsets[zOffsets.length - 1];
+  const highestZ = zOffsets[0];
+  const floorZ = lowestZ + swGap / 2 + shelfT / 2;
+  const totalCradleH = (lowestZ - highestZ) + swGap;
+  const cradleCenterZ = (lowestZ + highestZ) / 2;
+
+  const cradleGeos = [];
+  const wireCuts = [];
+  // Shared rear backstop wall behind the 6×6 switch(es)
+  cradleGeos.push(makeBox(cradleW, backWallT, totalCradleH, 0, cradleBackY, cradleCenterZ));
+  // Shared left & right switch locating cheeks
+  cradleGeos.push(
+    makeBox(1.4, swBodyH + 0.4, totalCradleH, -(swGap / 2 + 0.7), swBaseY, cradleCenterZ),
+    makeBox(1.4, swBodyH + 0.4, totalCradleH, swGap / 2 + 0.7, swBaseY, cradleCenterZ)
+  );
+  // Slim bottom support shelf tying the cradle forward into the inner case wall
+  cradleGeos.push(makeBox(cradleW, cradleDepthY, shelfT, 0, cradleBackY, floorZ));
+
+  // If Dual (L1 + L2), add a clean middle partition shelf between upper & lower 6×6 switches
+  if (count === 2) {
+    cradleGeos.push(makeBox(cradleW, swBodyH + backWallT, Math.max(0.9, stackGap * 0.7), 0, cradleBackY, 0));
+  }
+
+  // Subtle low-profile underside bevel (only 1.0 mm below bottom shelf!)
+  const gHalfW = cradleW / 2;
+  const gY0 = cradleBackY;
+  const gY1 = -wallT + 0.4;
+  const gZ0 = floorZ + shelfT / 2 - 0.1;
+  const gZ1 = gZ0 + 1.0;
+  const wedgeShape = new THREE.Shape();
+  wedgeShape.moveTo(gY0, gZ0);
+  wedgeShape.lineTo(gY1, gZ0);
+  wedgeShape.lineTo(gY1, gZ1);
+  wedgeShape.closePath();
+  const wedgeExtrude = new THREE.ExtrudeGeometry(wedgeShape, { depth: cradleW, bevelEnabled: false });
+  const wPos = wedgeExtrude.attributes.position;
+  for (let i = 0; i < wPos.count; i++) {
+    const vx = wPos.getX(i); // Y
+    const vy = wPos.getY(i); // Z
+    const vz = wPos.getZ(i) - gHalfW; // X
+    wPos.setXYZ(i, vz, vx, vy);
+  }
+  wedgeExtrude.computeVertexNormals();
+  cradleGeos.push(wedgeExtrude);
+
+  // Wire-routing slot(s) through the back wall behind each switch
+  for (const zOff of zOffsets) {
+    wireCuts.push(makeBox(3.8, backWallT + 1.2, 3.0, 0, cradleBackY - 0.6, zOff + 1.2));
+  }
+  const cradleGeo = csgSubtract(csgUnion(cradleGeos), wireCuts);
+  parts.push({
+    geometry: cradleGeo,
+    colorSlot: cfg.colorSlot,
+    role: 'core',
+  });
+
+  // Preview-only 6×6 mm tactile switch visual reference(s) (never exported)
+  const swPreviews = [];
+  for (const zOff of zOffsets) {
+    swPreviews.push(
+      makeBox(6.0, swBodyH, 6.0, 0, swBaseY, zOff),
+      makeCylinder(1.75, 1.75, Math.max(0.6, swH - swBodyH), 16, 0, swBaseY + swBodyH, zOff)
+    );
+  }
+  parts.push({
+    geometry: mergeNormalized(swPreviews),
+    colorSlot: 4,
+    previewOnly: true,
+    role: 'core',
+  });
+
+  // 3. 100% Flat-Printable Captive Trigger Paddle(s) (each gets its own capGroup for flat Print Bed layout!)
+  const halfAng = isCurved
+    ? Math.asin(THREE.MathUtils.clamp(trigW / (2 * curveR), 0.08, 0.82))
+    : 0;
+  const halfTrigW = trigW / 2;
+  const halfFlangeW = slotW / 2 + 1.6; // +1.6 mm captive stop wings on both sides
+  const padHalfW = 2.6;
+  const padTipY = plungerTipY + 0.15; // 0.15 mm crisp pre-travel to 6×6 switch button
+
+  const capShape = new THREE.Shape();
+  if (isCurved) {
+    const rOut = curveR + protrusion;
+    const segs = 20;
+    capShape.moveTo(-halfFlangeW, flangeBackY);
+    capShape.lineTo(-halfFlangeW, flangeFrontY);
+    capShape.lineTo(-halfTrigW, flangeFrontY);
+    for (let i = 0; i <= segs; i++) {
+      const a = Math.PI / 2 + halfAng - (i / segs) * (halfAng * 2);
+      capShape.lineTo(Math.cos(a) * rOut, Math.sin(a) * rOut - curveR);
+    }
+    capShape.lineTo(halfTrigW, flangeFrontY);
+    capShape.lineTo(halfFlangeW, flangeFrontY);
+    capShape.lineTo(halfFlangeW, flangeBackY);
+    capShape.lineTo(padHalfW, flangeBackY);
+    capShape.lineTo(padHalfW, padTipY);
+    capShape.lineTo(-padHalfW, padTipY);
+    capShape.lineTo(-padHalfW, flangeBackY);
+    capShape.closePath();
+  } else {
+    const ch = Math.min(1.2, protrusion * 0.4);
+    capShape.moveTo(-halfFlangeW, flangeBackY);
+    capShape.lineTo(-halfFlangeW, flangeFrontY);
+    capShape.lineTo(-halfTrigW, flangeFrontY);
+    capShape.lineTo(-halfTrigW, protrusion - ch);
+    capShape.lineTo(-halfTrigW + ch, protrusion);
+    capShape.lineTo(halfTrigW - ch, protrusion);
+    capShape.lineTo(halfTrigW, protrusion - ch);
+    capShape.lineTo(halfTrigW, flangeFrontY);
+    capShape.lineTo(halfFlangeW, flangeFrontY);
+    capShape.lineTo(halfFlangeW, flangeBackY);
+    capShape.lineTo(padHalfW, flangeBackY);
+    capShape.lineTo(padHalfW, padTipY);
+    capShape.lineTo(-padHalfW, padTipY);
+    capShape.lineTo(-padHalfW, flangeBackY);
+    capShape.closePath();
+  }
+
+  for (let idx = 0; idx < zOffsets.length; idx++) {
+    const zOff = zOffsets[idx];
+    const capGeo = new THREE.ExtrudeGeometry(capShape, {
+      depth: trigH,
+      bevelEnabled: false,
+      curveSegments: 16,
+    });
+    capGeo.translate(0, 0, zOff - trigH / 2);
+
+    parts.push({
+      geometry: mergeNormalized([capGeo]),
+      colorSlot: cfg.capColorSlot ?? 3,
+      previewOnly: previewOnlyCap,
+      role: 'cap',
+      capGroup: count === 2 ? `trigger_${idx + 1}` : undefined,
+    });
+  }
+
+  // In Dual (L1+L2) mode, generate a separate flat-printable drop-in Plastic Divider ("Trenner")
+  // that slides straight down into the U-notch between L2 and L1 so they never touch or rub!
+  // Flush with the outer wall contour (Flat or Curved), with inner retention wings locking behind the wall.
+  if (count === 2) {
+    const divThick = Math.max(0.6, stackGap - 0.5); // 0.25 mm sliding clearance above L2 and below L1
+    const divHalfW = slotW / 2 - 0.2; // Fits smoothly into the U-notch
+    const divShape = new THREE.Shape();
+    if (isCurved) {
+      const divHalfAng = Math.asin(THREE.MathUtils.clamp((divHalfW * 2) / (2 * curveR), 0.08, 0.82));
+      const rFlush = curveR; // Exact flush with outer curved wall
+      const segs = 20;
+      divShape.moveTo(-halfFlangeW, flangeBackY);
+      divShape.lineTo(-halfFlangeW, flangeFrontY);
+      divShape.lineTo(-divHalfW, flangeFrontY);
+      for (let i = 0; i <= segs; i++) {
+        const a = Math.PI / 2 + divHalfAng - (i / segs) * (divHalfAng * 2);
+        divShape.lineTo(Math.cos(a) * rFlush, Math.sin(a) * rFlush - curveR);
+      }
+      divShape.lineTo(divHalfW, flangeFrontY);
+      divShape.lineTo(halfFlangeW, flangeFrontY);
+      divShape.lineTo(halfFlangeW, flangeBackY);
+      divShape.closePath();
+    } else {
+      divShape.moveTo(-halfFlangeW, flangeBackY);
+      divShape.lineTo(-halfFlangeW, flangeFrontY);
+      divShape.lineTo(-divHalfW, flangeFrontY);
+      divShape.lineTo(-divHalfW, 0); // Exact flush with outer flat wall
+      divShape.lineTo(divHalfW, 0);
+      divShape.lineTo(divHalfW, flangeFrontY);
+      divShape.lineTo(halfFlangeW, flangeFrontY);
+      divShape.lineTo(halfFlangeW, flangeBackY);
+      divShape.closePath();
+    }
+    const divGeo = new THREE.ExtrudeGeometry(divShape, {
+      depth: divThick,
+      bevelEnabled: false,
+      curveSegments: 16,
+    });
+    divGeo.translate(0, 0, -divThick / 2);
+
+    parts.push({
+      geometry: mergeNormalized([divGeo]),
+      colorSlot: cfg.colorSlot,
+      previewOnly: previewOnlyCap,
+      role: 'cap',
+      capGroup: 'trigger_divider',
+    });
+  }
+
+  return parts;
+}
+
+/**
+ * 2D Freeform Shape generator in THREE.Shape XY coords (fits inside [-w/2..+w/2] × [-d/2..+d/2]).
+ * Supports: circle, box (sharp or rounded), pill, star, heart, triangle, hexagon, octagon, diamond, plus.
+ */
+function makeFreeformShape(kind, w, d, cornerR = 2.0) {
+  const hw = Math.max(2, w / 2);
+  const hd = Math.max(2, d / 2);
+  const shape = new THREE.Shape();
+
+  if (kind === 'circle') {
+    shape.absellipse(0, 0, hw, hd, 0, Math.PI * 2, false, 0);
+    return shape;
+  }
+  if (kind === 'pill') {
+    const r = Math.min(hw, hd) - 0.05;
+    return roundedRectShape(w, d, Math.max(0.2, r));
+  }
+  if (kind === 'box') {
+    if (cornerR <= 0.15) {
+      shape.moveTo(-hw, -hd);
+      shape.lineTo(hw, -hd);
+      shape.lineTo(hw, hd);
+      shape.lineTo(-hw, hd);
+      shape.closePath();
+      return shape;
+    }
+    return roundedRectShape(w, d, Math.min(cornerR, hw - 0.1, hd - 0.1));
+  }
+  if (kind === 'star') {
+    const pts = 5;
+    for (let i = 0; i < pts * 2; i++) {
+      const a = Math.PI / 2 + (i / (pts * 2)) * Math.PI * 2;
+      const mult = i % 2 === 0 ? 1.0 : 0.46;
+      const px = Math.cos(a) * hw * mult;
+      const py = Math.sin(a) * hd * mult;
+      if (i === 0) shape.moveTo(px, py);
+      else shape.lineTo(px, py);
+    }
+    shape.closePath();
+    return shape;
+  }
+  if (kind === 'heart') {
+    const segs = 36;
+    const raw = [];
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < segs; i++) {
+      const t = (i / segs) * Math.PI * 2;
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+      raw.push([x, y]);
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const sx = w / Math.max(1e-4, maxX - minX);
+    const sy = d / Math.max(1e-4, maxY - minY);
+    for (let i = 0; i < raw.length; i++) {
+      const px = (raw[i][0] - cx) * sx;
+      const py = (raw[i][1] - cy) * sy;
+      if (i === 0) shape.moveTo(px, py);
+      else shape.lineTo(px, py);
+    }
+    shape.closePath();
+    return shape;
+  }
+  if (kind === 'triangle') {
+    shape.moveTo(0, hd);
+    shape.lineTo(-hw, -hd);
+    shape.lineTo(hw, -hd);
+    shape.closePath();
+    return shape;
+  }
+  if (kind === 'hexagon' || kind === 'octagon') {
+    const sides = kind === 'hexagon' ? 6 : 8;
+    const offsetA = kind === 'hexagon' ? Math.PI / 6 : Math.PI / 8;
+    for (let i = 0; i < sides; i++) {
+      const a = offsetA + (i / sides) * Math.PI * 2;
+      const px = Math.cos(a) * hw;
+      const py = Math.sin(a) * hd;
+      if (i === 0) shape.moveTo(px, py);
+      else shape.lineTo(px, py);
+    }
+    shape.closePath();
+    return shape;
+  }
+  if (kind === 'diamond') {
+    shape.moveTo(0, hd);
+    shape.lineTo(-hw, 0);
+    shape.lineTo(0, -hd);
+    shape.lineTo(hw, 0);
+    shape.closePath();
+    return shape;
+  }
+  if (kind === 'plus') {
+    const ax = hw * 0.38;
+    const ay = hd * 0.38;
+    const pts = [
+      [-ax, hd], [-ax, ay], [-hw, ay], [-hw, -ay],
+      [-ax, -ay], [-ax, -hd], [ax, -hd], [ax, -ay],
+      [hw, -ay], [hw, ay], [ax, ay], [ax, hd],
+    ];
+    for (let i = 0; i < pts.length; i++) {
+      if (i === 0) shape.moveTo(pts[i][0], pts[i][1]);
+      else shape.lineTo(pts[i][0], pts[i][1]);
+    }
+    shape.closePath();
+    return shape;
+  }
+  return roundedRectShape(w, d, Math.min(cornerR, hw - 0.1, hd - 0.1));
+}
+
+/**
+ * Freeform Tactile Button (Top-Down 3-Piece Captive Assembly like Gamepad D-Pad):
+ * - 10 shapes (Circle, Box sharp/rounded, Pill, Star, Heart, Triangle, Hexagon, Octagon, Diamond, Plus)
+ * - Independent Width & Depth (mm), Cap Height (mm), and Corner Radius (mm)
+ * - Molded internal 6×6 mm tactile switch cradle (4.3 / 5.0 / 6.0 mm switch height)
+ * - Flush locking Header Bezel (Press-Fit / 2× M2 Screws / Glue) + Captive Button Cap with optional Icon/Emoji/Text!
+ */
+export function buildFreeformButton(cfg, tokens = {}) {
+  const parts = [];
+  const kind = cfg.variants?.btnShape ?? 'circle';
+  const headerFit = cfg.variants?.headerFit ?? 'press_fit';
+  const swH = Number(cfg.variants?.switchHeight ?? 5.0);
+  const previewOnlyCap = Boolean(cfg.variants?.previewOnlyCap);
+
+  const btnW = Math.max(7, cfg.params.btnWidth ?? 16.0);
+  const btnD = Math.max(7, cfg.params.btnDepth ?? 16.0);
+  const capH = Math.max(1.2, cfg.params.capHeight ?? 3.2);
+  const cornerR = Math.max(0, cfg.params.cornerRadius ?? 2.0);
+  const clr = 0.35; // Smooth FDM sliding clearance per side
+
+  const bezelThick = 1.5;
+  const bezelMargin = 2.6;
+  const bezelW = btnW + bezelMargin * 2;
+  const bezelD = btnD + bezelMargin * 2;
+  const bezelKind = ['star', 'heart', 'triangle', 'plus'].includes(kind) ? 'circle' : kind;
+  const bezelCR = kind === 'box' ? (cornerR <= 0.15 ? 0.6 : cornerR + 1.2) : 2.0;
+
+  const flangeT = 1.2;
+  const capBaseY = -(bezelThick + flangeT + 0.25);
+  const swTopY = capBaseY - 0.15;
+  const swBaseY = swTopY - swH;
+  const cradleFloorT = 1.6;
+  const cradleBotY = swBaseY - cradleFloorT;
+  const cutDepth = Math.max(tokens.hostThickness ?? 6, Math.abs(cradleBotY) + 1.0);
+
+  // 1. Host Faceplate Cutouts (flush 1.5 mm bezel pocket + through-cavity for captive flange & 6×6 switch)
+  const pocketShape = makeFreeformShape(bezelKind, bezelW + 0.4, bezelD + 0.4, bezelCR);
+  const pocketCut = extrudeVertical(pocketShape, bezelThick + 1.8, -bezelThick, false);
+  parts.push({ geometry: pocketCut, isHostCutout: true, role: 'cutout' });
+
+  const innerCavW = Math.max(9.6, btnW + 2.8);
+  const innerCavD = Math.max(9.6, btnD + 2.8);
+  const innerCavShape = makeFreeformShape(bezelKind, innerCavW, innerCavD, Math.max(0.4, bezelCR - 0.8));
+  const throughCut = extrudeVertical(innerCavShape, cutDepth + 1.5, -cutDepth, false);
+  parts.push({ geometry: throughCut, isHostCutout: true, role: 'cutout' });
+
+  // 2. Molded Internal 6×6 mm Tactile Switch Cradle fused cleanly to the host underside
+  const swGap = 6.2;
+  const cradleOuter = swGap + 3.0; // 9.2 mm
+  const swBodyH = 3.5;
+  const cradleGeos = [
+    // Floor plate under the 6×6 switch
+    makeBox(cradleOuter, cradleFloorT, cradleOuter, 0, cradleBotY, 0),
+    // 4 locating walls around the 6×6 switch body
+    makeBox(1.5, swBodyH, cradleOuter, -(swGap / 2 + 0.75), swBaseY, 0),
+    makeBox(1.5, swBodyH, cradleOuter, swGap / 2 + 0.75, swBaseY, 0),
+    makeBox(cradleOuter, swBodyH, 1.5, 0, swBaseY, -(swGap / 2 + 0.75)),
+    makeBox(cradleOuter, swBodyH, 1.5, 0, swBaseY, swGap / 2 + 0.75),
+  ];
+
+  // Bridge arms connecting the switch cradle floor outward & upward into the host underside
+  const bridgeH = Math.max(2.0, -bezelThick - cradleBotY);
+  const armX = innerCavW / 2 + 1.2;
+  const armZ = innerCavD / 2 + 1.2;
+  cradleGeos.push(
+    makeBox(armX * 2 + 2.0, cradleFloorT, 4.2, 0, cradleBotY, 0),
+    makeBox(2.2, bridgeH, 4.2, -armX, cradleBotY, 0),
+    makeBox(2.2, bridgeH, 4.2, armX, cradleBotY, 0),
+    makeBox(4.2, cradleFloorT, armZ * 2 + 2.0, 0, cradleBotY, 0),
+    makeBox(4.2, bridgeH, 2.2, 0, cradleBotY, -armZ),
+    makeBox(4.2, bridgeH, 2.2, 0, cradleBotY, armZ)
+  );
+
+  const cradleCuts = [
+    // Wire-routing hole through center of cradle floor
+    makeBox(4.0, cradleFloorT + 1.2, 4.0, 0, cradleBotY - 0.6, 0),
+  ];
+
+  // Optional 2× M2 screw bosses on left/right sides for 'screws' header fit
+  const screwX = bezelW / 2 - 1.6;
+  if (headerFit === 'screws') {
+    for (const sx of [-screwX, screwX]) {
+      cradleGeos.push(makeCylinder(2.4, 2.4, 4.5, 16, sx, -bezelThick - 4.5, 0));
+      cradleCuts.push(makeCylinder(0.95, 0.95, 5.5, 14, sx, -bezelThick - 5.0, 0));
+    }
+  }
+
+  parts.push({
+    geometry: csgSubtract(csgUnion(cradleGeos), cradleCuts),
+    colorSlot: cfg.colorSlot,
+    role: 'core',
+  });
+
+  // Preview-only 6×6 mm tactile switch reference
+  parts.push({
+    geometry: mergeNormalized([
+      makeBox(6.0, swBodyH, 6.0, 0, swBaseY, 0),
+      makeCylinder(1.75, 1.75, Math.max(0.6, swH - swBodyH), 16, 0, swBaseY + swBodyH, 0),
+    ]),
+    colorSlot: 4,
+    previewOnly: true,
+    role: 'core',
+  });
+
+  // 3. Flush Locking Header Bezel (sits Y = -1.5 .. 0, prints flat on Print Bed!)
+  const bezelOuterGeo = extrudeVertical(
+    makeFreeformShape(bezelKind, bezelW, bezelD, bezelCR),
+    bezelThick,
+    -bezelThick,
+    false
+  );
+  const bezelHoleGeo = extrudeVertical(
+    makeFreeformShape(kind, btnW + clr * 2, btnD + clr * 2, cornerR),
+    bezelThick + 1.6,
+    -bezelThick - 0.8,
+    false
+  );
+  const bezelCuts = [bezelHoleGeo];
+  if (headerFit === 'screws') {
+    for (const sx of [-screwX, screwX]) {
+      bezelCuts.push(makeCylinder(1.15, 1.15, bezelThick + 1.6, 16, sx, -bezelThick - 0.8, 0));
+    }
+  }
+  parts.push({
+    geometry: csgSubtract(bezelOuterGeo, bezelCuts),
+    colorSlot: cfg.colorSlot,
+    previewOnly: previewOnlyCap,
+    role: 'cap',
+    capGroup: 'button_bezel',
+  });
+
+  // 4. Printable Captive Freeform Button Cap (bottom retention flange + main freeform body + optional Icon/Emoji/Text!)
+  const flangeGeo = extrudeVertical(
+    makeFreeformShape(bezelKind, btnW + 2.2, btnD + 2.2, Math.max(0.4, cornerR + 0.6)),
+    flangeT,
+    capBaseY,
+    false
+  );
+  const bodyH = capH - capBaseY;
+  const bodyGeo = extrudeVertical(
+    makeFreeformShape(kind, btnW, btnD, cornerR),
+    bodyH,
+    capBaseY,
+    false
+  );
+  let capGeo = csgUnion([flangeGeo, bodyGeo]);
+
+  // Optional Material Icon / Emoji / Text on top of the Freeform Button Cap
+  const iconKind = cfg.variants?.capIconKind ?? 'none';
+  const iconValue = String(cfg.variants?.capIconValue ?? '').trim();
+  const iconStyle = cfg.variants?.capIconStyle ?? 'etch';
+  const iconColorSlot = Number(cfg.variants?.capIconColorSlot ?? cfg.colorSlot ?? 1);
+  const iconFont = cfg.variants?.capIconFont || 'Roboto Flex';
+  if ((iconKind === 'material' || iconKind === 'emoji' || iconKind === 'text') && iconValue.length > 0) {
+    const glyphSize = Math.max(4.0, Math.min(btnW, btnD) * (iconKind === 'text' ? 0.58 : 0.52));
+    if (iconStyle === 'etch') {
+      const etchDepth = Math.min(1.0, Math.max(0.55, capH * 0.35));
+      const glyphCuts = buildGlyphExtrusionGeometries(
+        iconKind,
+        iconValue,
+        glyphSize,
+        etchDepth + 1.0,
+        capH - etchDepth,
+        iconFont
+      );
+      if (glyphCuts.length > 0) {
+        capGeo = csgSubtract(capGeo, glyphCuts);
+        const inlayGeos = buildGlyphExtrusionGeometries(
+          iconKind,
+          iconValue,
+          glyphSize,
+          0.2,
+          capH - etchDepth + 0.03,
+          iconFont
+        );
+        if (inlayGeos.length > 0) {
+          parts.push({
+            geometry: mergeNormalized(inlayGeos),
+            colorSlot: iconColorSlot,
+            previewOnly: true,
+            role: 'cap',
+            capGroup: 'button_cap',
+          });
+        }
+      }
+    } else {
+      const raisedGeos = buildGlyphExtrusionGeometries(
+        iconKind,
+        iconValue,
+        glyphSize,
+        0.95,
+        capH - 0.15,
+        iconFont
+      );
+      if (raisedGeos.length > 0) {
+        parts.push({
+          geometry: mergeNormalized(raisedGeos),
+          colorSlot: iconColorSlot,
+          previewOnly: previewOnlyCap,
+          role: 'cap',
+          capGroup: 'button_cap',
+        });
+      }
+    }
+  }
+
+  parts.push({
+    geometry: capGeo,
+    colorSlot: cfg.capColorSlot ?? 2,
+    previewOnly: previewOnlyCap,
+    role: 'cap',
+    capGroup: 'button_cap',
+  });
+
   return parts;
 }

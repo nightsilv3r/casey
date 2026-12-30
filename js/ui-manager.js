@@ -22,6 +22,8 @@ const COMP_ICONS = {
   switch_mount: 'toggle_on',
   gamepad_dpad: 'gamepad',
   potentiometer: 'linear_scale',
+  shoulder_trigger: 'touch_app',
+  freeform_button: 'interests',
   ultrasonic_hcsr04: 'sensors',
   ir_sensor: 'visibility',
   camera_module: 'photo_camera',
@@ -225,6 +227,7 @@ export class UIManager {
       { id: 'circle', name: 'Circle Box', meta: 'Radial', icon: 'circle', desc: 'Circular disc plate or cylindrical enclosure' },
       { id: 'cube', name: 'Cube Host', meta: '6-Face', icon: 'deployed_code', desc: 'Multi-face cubic hardware housing' },
       { id: 'sphere', name: 'Sphere Dome', meta: 'Curved', icon: 'public', desc: 'Half-sphere dome or full spherical host' },
+      { id: 'gamepad', name: 'Gamepad Case', meta: 'Retro', icon: 'sports_esports', desc: 'Original-size SNES, NES, PSX & N64 controller enclosures' },
     ];
 
     // 1. Render M3 Navigation Rail
@@ -660,7 +663,8 @@ export class UIManager {
       (def.id === 'mx_key' && (state.config.variants.keycap ?? 'dsa') !== 'none') ||
       (def.id === 'rotary_encoder' && (state.config.variants.knob ?? 'knurled') !== 'none') ||
       (def.id === 'gamepad_dpad' &&
-        ['cross', 'disc'].includes(state.config.variants.dpadStyle ?? 'cross'));
+        ['cross', 'disc'].includes(state.config.variants.dpadStyle ?? 'cross')) ||
+      def.id === 'freeform_button';
     this.el.variantsSection.classList.toggle(
       'hidden',
       visibleVariants.length === 0 && !hasCapIcon && def.id !== 'icon_decal'
@@ -765,6 +769,8 @@ export class UIManager {
           ? 'Knob Icon'
           : def.id === 'gamepad_dpad'
           ? 'Center Icon'
+          : def.id === 'freeform_button'
+          ? 'Button Icon'
           : 'Keycap Icon';
       this._renderCapIconPicker(iconLbl);
     }
@@ -1387,6 +1393,7 @@ export class UIManager {
       circle: { title: 'Circle Plate / Box', desc: 'Circular disc plate or cylindrical hollow enclosure with mirrored bottom plate.' },
       cube: { title: 'Cube Host', desc: '6-face cubic hardware housing for multi-sided input devices.' },
       sphere: { title: 'Sphere Dome', desc: 'Half-sphere dome or full spherical surface-normal hardware host.' },
+      gamepad: { title: 'Gamepad Case', desc: 'Original-size retro controller housing (SNES, NES, PSX, N64) with flat or ergonomic bottom.' },
     }[h.shape] || { title: 'Host Base', desc: 'Parametric host surface.' };
 
     this.el.configTitle.textContent = isDraft ? `${meta.title} (Preview)` : meta.title;
@@ -1423,6 +1430,67 @@ export class UIManager {
       row.append(lbl, switchWrap);
       this.el.variantsContainer.appendChild(row);
     };
+
+    // Gamepad Case: Original-Size Retro Controller Shape & Bottom Contour selector
+    if (h.shape === 'gamepad') {
+      const gpRow = document.createElement('div');
+      gpRow.className = 'param-row';
+      const gpLbl = document.createElement('label');
+      gpLbl.textContent = 'Controller';
+      const gpSel = document.createElement('select');
+      const gpOpts = [
+        { value: 'snes', label: 'SNES (144×62 mm)', depth: 18 },
+        { value: 'nes', label: 'NES (123×53 mm)', depth: 18 },
+        { value: 'psx', label: 'PSX (155×95 mm)', depth: 22 },
+        { value: 'n64', label: 'N64 (160×150 mm)', depth: 22 },
+      ];
+      for (const opt of gpOpts) {
+        const o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        o.selected = (h.gamepadStyle || 'snes') === opt.value;
+        gpSel.appendChild(o);
+      }
+      gpSel.addEventListener('change', () => {
+        h.gamepadStyle = gpSel.value;
+        const hit = gpOpts.find((o) => o.value === gpSel.value);
+        if (hit) h.depth = hit.depth;
+        this._renderHostConfigurator();
+        onHostEdit();
+      });
+      gpRow.append(gpLbl, gpSel);
+      this.el.variantsContainer.appendChild(gpRow);
+
+      const botRow = document.createElement('div');
+      botRow.className = 'param-row conn-toggle-row';
+      const botLbl = document.createElement('label');
+      botLbl.textContent = 'Bottom Shape';
+      const botSeg = document.createElement('div');
+      botSeg.className = 'segmented';
+      botSeg.style.width = '100%';
+      botSeg.style.display = 'grid';
+      botSeg.style.gridTemplateColumns = '1fr 1fr';
+      const activeBot = h.gamepadBottom || 'flat';
+      for (const opt of [
+        { value: 'flat', label: 'Flat' },
+        { value: 'ergonomic', label: 'Ergonomic' },
+      ]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `seg-btn ${activeBot === opt.value ? 'active' : ''}`;
+        b.textContent = opt.label;
+        b.addEventListener('click', () => {
+          if ((h.gamepadBottom || 'flat') === opt.value) return;
+          h.gamepadBottom = opt.value;
+          if (opt.value === 'ergonomic') h.gridfinityBase = false;
+          this._renderHostConfigurator();
+          onHostEdit();
+        });
+        botSeg.appendChild(b);
+      }
+      botRow.append(botLbl, botSeg);
+      this.el.variantsContainer.appendChild(botRow);
+    }
 
     addCheckbox('Enclosure / Box Mode', h.boxMode, (val) => {
       h.boxMode = val;
@@ -1554,6 +1622,11 @@ export class UIManager {
         });
         magRow.append(magLbl, magSel);
         this.el.variantsContainer.appendChild(magRow);
+
+        addCheckbox('Embedded (Print-Over)', Boolean(h.magnetEmbed), (val) => {
+          h.magnetEmbed = val;
+          onHostEdit();
+        });
       } else if (activeConn === 'screws') {
         const scrRow = document.createElement('div');
         scrRow.className = 'param-row';
@@ -1600,8 +1673,10 @@ export class UIManager {
       }
     }
 
-    // Native Gridfinity Base on the Host underside (Square, Circle, Cube, or cut-off Sphere Dome)
-    const canGridfinity = h.shape !== 'sphere' || (h.sphereHeightPct ?? 50) < 99.5;
+    // Native Gridfinity Base on the Host underside (Square, Circle, Cube, cut-off Sphere Dome, or Flat Gamepad)
+    const canGridfinity =
+      (h.shape !== 'sphere' || (h.sphereHeightPct ?? 50) < 99.5) &&
+      (h.shape !== 'gamepad' || (h.gamepadBottom || 'flat') === 'flat');
     if (canGridfinity) {
       addCheckbox('Gridfinity Base', Boolean(h.gridfinityBase), (val) => {
         h.gridfinityBase = val;
@@ -1671,6 +1746,80 @@ export class UIManager {
         this.showToast(`Click any Host surface to cut a ${activeMag} mm magnet pocket`);
       });
       this.el.variantsContainer.appendChild(addMagBtn);
+
+      // Sphere-only unique action: Mirror all Top Dome elements symmetrically onto the Bottom Hemisphere
+      if (h.shape === 'sphere') {
+        const mirrorBtn = document.createElement('button');
+        mirrorBtn.type = 'button';
+        mirrorBtn.className = 'btn btn-tonal full-width';
+        mirrorBtn.style.marginTop = '4px';
+        mirrorBtn.title = 'Clone all Top Dome elements symmetrically across the equator onto the Bottom Hemisphere';
+        mirrorBtn.innerHTML = `<span class="ms">flip</span> Mirror Top → Bottom`;
+        mirrorBtn.addEventListener('click', () => {
+          const pct = Math.max(25, Math.min(100, h.sphereHeightPct ?? 50));
+          if (pct <= 50.5) {
+            this.showToast('Set Bottom Cut below 50% (e.g. 0% Full Sphere or 25% 3/4 Orb) to mirror onto the bottom hemisphere');
+            return;
+          }
+          const u = state.tokens.unitMm;
+          const gap = state.tokens.gapMm;
+          const margin = state.tokens.marginMm;
+          const diaU = h.diameterU ?? 5;
+          const radius = (diaU * u + Math.max(0, diaU - 1) * gap) / 2 + margin;
+          const flatY = radius - (pct / 100) * (2 * radius);
+
+          const topElems = state.instances.filter(
+            (i) => (i.target || 'host') === 'host' && Array.isArray(i.position) && i.position[1] >= -0.5
+          );
+          if (topElems.length === 0) {
+            this.showToast('No elements on the Top Dome to mirror yet');
+            return;
+          }
+
+          // Remove previously mirrored clones so re-clicking stays clean without stacking duplicates
+          state.instances = state.instances.filter((i) => !i.mirroredFrom);
+          const existingBottom = state.instances.filter((i) => i.target === 'bottom');
+
+          let added = 0;
+          let skippedCut = 0;
+          for (const inst of topElems) {
+            const [px, py, pz] = inst.position;
+            const [nx, ny, nz] = inst.normal || [0, 1, 0];
+            const my = -py;
+            // Skip elements whose mirrored point falls below the bottom flat cut
+            if (my < flatY + 1.0) {
+              skippedCut++;
+              continue;
+            }
+            // Avoid stacking on top of an already-placed bottom element at the same spot
+            const dup = existingBottom.some(
+              (b) =>
+                Array.isArray(b.position) &&
+                Math.hypot(b.position[0] - px, b.position[1] - my, b.position[2] - pz) < 1.5
+            );
+            if (dup) continue;
+
+            state.instances.push({
+              ...structuredClone(inst),
+              id: genInstanceId(),
+              mirroredFrom: inst.id,
+              target: 'bottom',
+              position: [px, my, pz],
+              normal: [nx, -ny, nz],
+            });
+            added++;
+          }
+
+          emit('scene-changed', { rebuildHost: true });
+          if (added === 0 && skippedCut > 0) {
+            this.showToast('All mirrored positions fall below the current Bottom Cut — lower Bottom Cut (%)');
+          } else {
+            const extra = skippedCut > 0 ? ` (${skippedCut} skipped below bottom cut)` : '';
+            this.showToast(`Mirrored ${added} ${added === 1 ? 'element' : 'elements'} to Bottom Hemisphere${extra}`);
+          }
+        });
+        this.el.variantsContainer.appendChild(mirrorBtn);
+      }
     }
 
     // Parameters section -> Live Host Geometry M3 Sliders
@@ -1690,11 +1839,13 @@ export class UIManager {
       if (h.shape === 'cube') {
         addNumber('Height (U)', h.heightU ?? 3, { min: 1, max: 24, step: 1 }, (v) => (h.heightU = v));
       }
+    } else if (h.shape === 'gamepad') {
+      addNumber('Scale (%)', h.gamepadScale ?? 100, { min: 60, max: 130, step: 5 }, (v) => (h.gamepadScale = v));
     } else {
       addNumber('Diameter (U)', h.diameterU ?? 5, { min: 1, max: 24, step: 1 }, (v) => (h.diameterU = v));
     }
 
-    if (h.shape === 'square' || h.shape === 'circle') {
+    if (h.shape === 'square' || h.shape === 'circle' || h.shape === 'gamepad') {
       addNumber('Thickness (mm)', h.thickness, { min: 1.5, max: 30, step: 0.5 }, (v) => (h.thickness = v));
     }
     if (h.shape === 'square') {
@@ -1710,11 +1861,20 @@ export class UIManager {
       );
     }
     if (h.boxMode) {
-      if (h.shape === 'square' || h.shape === 'circle') {
+      if (h.shape === 'square' || h.shape === 'circle' || h.shape === 'gamepad') {
         addNumber('Depth (mm)', h.depth, { min: 6, max: 160, step: 1 }, (v) => (h.depth = v));
       }
       addNumber('Wall (mm)', h.wall, { min: 1.2, max: 12, step: 0.2 }, (v) => (h.wall = v));
       addNumber('Clearance (mm)', h.lidClearance ?? 0.45, { min: 0.1, max: 2.0, step: 0.05 }, (v) => (h.lidClearance = v));
+      if ((h.connectorType || 'magnets') !== 'lip') {
+        if (h.shape === 'circle' || h.shape === 'sphere') {
+          addNumber('Boss Angle (°)', h.bossAngleDeg ?? 45, { min: 0, max: 90, step: 5 }, (v) => (h.bossAngleDeg = v));
+          addNumber('Boss Inset (mm)', h.bossInsetMm ?? 0, { min: 0, max: 20, step: 0.5 }, (v) => (h.bossInsetMm = v));
+        } else {
+          addNumber('Boss Spread (mm)', h.bossShiftX ?? 0, { min: -30, max: 25, step: 1 }, (v) => (h.bossShiftX = v));
+          addNumber('Boss Shift Y (mm)', h.bossShiftY ?? 0, { min: -20, max: 20, step: 1 }, (v) => (h.bossShiftY = v));
+        }
+      }
       if ((h.connectorType || 'magnets') === 'screws' && (h.screwCounterbore ?? true)) {
         const scrDefaults = {
           m2: { headDia: 4.2, headDepth: 2.0 },
@@ -2179,7 +2339,14 @@ return { host, tokens };`;
         dropTarget: 'host',
         title: `${deckelTitle} · ${shapeLabel}`,
         subtitle: deckelSub,
-        icon: h.shape === 'sphere' ? 'public' : h.shape === 'cube' ? 'deployed_code' : 'crop_square',
+        icon:
+          h.shape === 'sphere'
+            ? 'public'
+            : h.shape === 'cube'
+            ? 'deployed_code'
+            : h.shape === 'gamepad'
+            ? 'sports_esports'
+            : 'crop_square',
         visible: showTop,
         onToggleVisible: () => {
           h.showTopShell = !showTop;
@@ -2839,17 +3006,22 @@ return { host, tokens };`;
     modal.classList.remove('hidden');
   }
 
-  openSavedProjectsModal(projects, { onLoad, onRename, onDelete, onExportAll, onImportJson }) {
+  openSavedProjectsModal(projects, { onLoad, onRename, onDelete, onExportAll, onImportJson, onRenderAll }) {
     const modal = document.getElementById('projects-modal');
     const listEl = document.getElementById('saved-projects-list');
     const closeBtn = document.getElementById('projects-modal-close');
     const exportBtn = document.getElementById('btn-export-projects');
+    const renderAllBtn = document.getElementById('btn-render-all-projects');
     const importBtn = document.getElementById('btn-import-projects');
     const importInput = document.getElementById('input-import-projects');
     if (!modal || !listEl || !closeBtn) return;
 
     const handleExport = () => {
       if (typeof onExportAll === 'function') onExportAll();
+    };
+    const handleRenderAll = () => {
+      close();
+      if (typeof onRenderAll === 'function') onRenderAll();
     };
     const handleImportClick = () => {
       if (importInput) {
@@ -2874,6 +3046,7 @@ return { host, tokens };`;
       closeBtn.removeEventListener('click', close);
       modal.removeEventListener('click', onBackdrop);
       exportBtn?.removeEventListener('click', handleExport);
+      renderAllBtn?.removeEventListener('click', handleRenderAll);
       importBtn?.removeEventListener('click', handleImportClick);
       importInput?.removeEventListener('change', handleImportFile);
     };
@@ -2884,6 +3057,7 @@ return { host, tokens };`;
     const render = (items) => {
       listEl.innerHTML = '';
       if (exportBtn) exportBtn.disabled = !items || items.length === 0;
+      if (renderAllBtn) renderAllBtn.disabled = !items || items.length === 0;
       if (!items || items.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'saved-projects-empty';
@@ -2970,6 +3144,7 @@ return { host, tokens };`;
     closeBtn.addEventListener('click', close);
     modal.addEventListener('click', onBackdrop);
     exportBtn?.addEventListener('click', handleExport);
+    renderAllBtn?.addEventListener('click', handleRenderAll);
     importBtn?.addEventListener('click', handleImportClick);
     importInput?.addEventListener('change', handleImportFile);
     modal.classList.remove('hidden');

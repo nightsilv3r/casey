@@ -1,6 +1,6 @@
-# Casey (v1.3)
+# Casey (v1.4)
 
-**Try it live:** [https://nightsilv3r.github.io/casey/](https://nightsilv3r.github.io/casey/)
+**Try it live:** [https://nightsilv3r.github.io/casey/](https://nightsilv3r.github.io/casey/) · **Explore Possibilities:** [https://nightsilv3r.github.io/casey/explore/](https://nightsilv3r.github.io/casey/explore/)
 
 > [!CAUTION]
 > Not all hardware elements and tolerances have been physically 3D-printed and fit-tested. Please double-check dimensions and run a quick test print for tight-fitting parts (switches, displays, MCU trays, magnets, and knobs).
@@ -9,11 +9,29 @@
 
 ![Casey Workbench](./assets/casey-workbench.png)
 
-Instead of re-measuring calipers and rebuilding CAD cutouts from scratch every time you start a hardware project, **Casey** treats standard electronics and mechanical parts (Cherry MX switches, EC11 rotary encoders, push buttons, gamepad D-pads, slide potentiometers, OLED/TFT displays, Arduino/ESP32/Pico microcontrollers, USB ports, perfboards, magnets, and screws) like reusable components in a UI design system. Inspired by Figma (components, variants, tokens, auto-layout) and built with a **Material Design 3** workbench, you simply pick a parametric enclosure, snap standard components into place, and export watertight, flat-on-bed **`.stl` parts** in a single `.zip` ready for Bambu Studio, OrcaSlicer, or PrusaSlicer.
+Instead of re-measuring calipers and rebuilding CAD cutouts from scratch every time you start a hardware project, **Casey** treats standard electronics and mechanical parts (Cherry MX switches, EC11 rotary encoders, push buttons, gamepad D-pads, shoulder triggers, freeform buttons, slide potentiometers, OLED/TFT displays, Arduino/ESP32/Pico microcontrollers, USB ports, perfboards, magnets, and screws) like reusable components in a UI design system. Inspired by Figma (components, variants, tokens, auto-layout) and built with a **Material Design 3** workbench, you simply pick a parametric enclosure, snap standard components into place, and export watertight, flat-on-bed **`.stl` parts** in a single `.zip` ready for Bambu Studio, OrcaSlicer, or PrusaSlicer.
 
 No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **GitHub Pages**.
 
 ---
+
+## What's New in v1.4
+
+![Casey Explore Possibilities](./assets/casey-explore.gif)
+
+- **[Explore Possibilities (`/explore`)](https://nightsilv3r.github.io/casey/explore/) & Studio Render Overhaul:**
+  - Launch **Explore Possibilities** directly from the top bar or via **`/explore`** to browse a full-bleed **10×10 Studio grid of 100 unique procedural designs** (zero repeated templates, 8-way no-adjacent-duplicate host families & palettes) — click any device to open it immediately in Casey as your starting point.
+  - Upgraded **Studio Render Mode (`3`)** with 3-point architectural lighting, 4096×4096 soft shadows, procedural **Table** surfaces (**`Oak`**, **`Studio`**, **`Blush`**, **`Slate`**, plus Sci-Fi **`Tron`** cyan neon grid and **`Matrix`** green digital rain), independent **Color Modes** (14 curated studio palettes), smooth turntable **Drift**, **PNG** export (with crisp canvas-native `Shrikhand` Casey branding in Explore), and **`Render All`** inside the **Load** modal to view all your saved projects together on the Studio table.
+- **New `Gamepad Case` Host:**
+  - Authentic original-size retro controller enclosures (**`SNES` 144×62 mm**, **`NES` 123×53 mm**, **`PSX` 155×95 mm**, **`N64` 160×150 mm**) with **`Scale (%)`**, **`Bottom Shape: Flat | Ergonomic`**, contour-clipped outer/inner side-wall grids, symmetrical side-wall snapping, and movable **Magnet Boss Trays** (`Boss Spread` / `Boss Shift Y` on rectangular/gamepad hosts; `Boss Angle` / `Boss Inset` on Circle/Sphere).
+- **New `Shoulder Trigger` & `Freeform Button` Components:**
+  - **`Shoulder Trigger`:** Printable **`Single (L1)`** or **`Dual (L1+L2)`** curved/flat shoulder triggers with open-top drop-in `6×6 mm` switch cradles, automatic mating Top Shell trigger lips, and a separate flat-printable **`trigger_divider`** ("Trenner") between L1 & L2.
+  - **`Freeform Button`:** Captive 3-piece `6×6 mm` tactile button in **10 shapes** (`circle`, `box`, `pill`, `star`, `heart`, `triangle`, `hexagon`, `octagon`, `diamond`, `plus`) with independent Width/Depth/Cap Height/Corner Radius and full **Material Icon / Emoji / Text** etch & raise support (plus etched `X/A/B/Y` and `△/○/×/□` legends on `Gamepad D-Pad` `4 Buttons`).
+- **Embedded Print-Over Magnets (`+0.5 mm` Drop-In Clearance):**
+  - Opt-in **`Embedded (Print-Over)`** toggle (OFF by default) on Host Closure magnets, Gridfinity Base magnets, and standalone **`Magnet Pocket`** — seals magnet cavities under a `0.4 mm` (2-layer) print-over bridge roof with full `+0.2 mm` vertical nozzle clearance and wider **`+0.5 mm` Ø** safe drop-in fit so magnets lay in effortlessly mid-print without pressing on the build plate.
+- **Sphere Symmetry, Reverse Board & Workbench Quality-of-Life:**
+  - Added Sphere-only **`Mirror Top → Bottom`** button to clone all Top Dome elements symmetrically across the equator onto the Bottom Hemisphere, fixed Sphere lower-hemisphere snapping, and expanded the randomizer to generate **Saucer (`32–38%`)**, **Half (`50%`)**, **3/4 Orb (`76–84%`)**, and **Full Sphere (`95–100%`)** pods with bottom-hemisphere & game controls.
+  - Added **`Reverse Board`** checkbox on **MCU Tray** (shifts USB housing, auto wall cutout, and external USB snap anchor underneath the PCB), **`⌘/Ctrl + C / V / D`** Copy / Paste / Duplicate, and eliminated coplanar Z-fighting on flush OLED/TFT display bezels.
 
 ## What's New in v1.3
 
@@ -65,9 +83,9 @@ No backend. No build step. Runs **100% client-side** as vanilla ES Modules on **
 ## Features
 
 ### Parametric Enclosures (Hosts)
-- **4 Host Shapes:** **Square Box**, **Circle Box**, **Cube Host**, and **Sphere Dome** (with configurable `Bottom Cut %` from `0%` full sphere to `50%` half-sphere dome to `75%` low dome).
+- **5 Host Shapes:** **Square Box**, **Circle Box**, **Cube Host**, **Sphere Dome** (with configurable `Bottom Cut %` from `0%` full sphere to `50%` half-sphere dome to `75%` low saucer + **`Mirror Top → Bottom`** equatorial symmetry), and **Gamepad Case** (`SNES`, `NES`, `PSX`, `N64` with Flat or Ergonomic bottoms & Scale %).
 - **Box Mode (Top Shell + Bottom Part):** Hollow printable enclosures with **`High Walls On: Bottom Tub | Top Shell`** and **`Shell Fit Clearance (mm)`** tuning.
-- **Auto-Scaling Closures:** Switch between **Snap Magnets** (`3×2`, `4×2`, `5×2`, `6×2` Gridfinity, `6×3`, `8×3`, `10×3 mm` with `+0.2 mm` FDM clearance), **Corner Screws** (`M2`, `M2.5`, `M3`, `M4` with customizable outer **Screw-Head Counterbore** pockets), or **Friction Alignment Lip**.
+- **Auto-Scaling Closures & Embedded Magnets:** Switch between **Snap Magnets** (`3×2` .. `10×3 mm`, open push-in `+0.2 mm` Ø or **Embedded Print-Over** sealed under a `0.4 mm` bridge with `+0.5 mm` Ø drop-in clearance), **Corner Screws** (`M2`–`M4` with outer counterbores), or **Friction Alignment Lip**, plus movable boss positions and native **`Gridfinity Base`**.
 - **Closed Assembly Preview & Wrap-Around Grids:** Host previews show the complete mated Top + Bottom enclosure with live parametric grid overlays across top, side, inner, and underside faces.
 
 ### Datasheet-Accurate Hardware Library
@@ -122,17 +140,23 @@ To deploy on **GitHub Pages**, push this repository and enable Pages from the ro
 ```text
 /
 ├── index.html                  # Main 4-pane M3 workbench app & dialogs
+├── explore/index.html          # Direct /explore entry point into Explore Possibilities
 ├── styles.css                  # Flat Dark Material Design 3 theme & Casey palette
 ├── README.md
 ├── GUIDELINES.md               # Standardized M3 component UI & CAD guidelines
 ├── PRINT_TESTS.md              # Physical 3D-print fit-test & calibration log
+├── assets/
+│   ├── casey-explore.gif       # Explore Possibilities & Studio Render showcase GIF
+│   ├── casey-workbench.png     # Workbench screenshot
+│   └── casey-printbed.jpg      # Print Bed screenshot
 ├── js/
 │   ├── main.js                 # App bootstrap, event bus, undo/redo, storage, randomizer
+│   ├── explore-generator.js    # 10×10 unique procedural hardware generator for Explore
 │   ├── state.js                # Central reactive state store & footprint helper
-│   ├── host-engine.js          # Parametric Square/Circle/Cube/Sphere builders, grids & snapping
+│   ├── host-engine.js          # Parametric Square/Circle/Cube/Sphere/Gamepad builders & snapping
 │   ├── csg-engine.js           # Manifold-3D (WASM) boolean engine with three-bvh-csg fallback
 │   ├── component-factory.js    # Component builder registry & live-code evaluator
-│   ├── scene-manager.js        # Main Three.js stage, gizmo, ViewCube, raycasting & drag/drop
+│   ├── scene-manager.js        # Main Three.js stage, Studio/Explore renderer, gizmo & ViewCube
 │   ├── preview-manager.js      # Detail Sheet live 3D mini-viewport
 │   ├── print-layout.js         # Automatic Z=0 Print Bed separation & packing
 │   ├── exporter.js             # Direct binary STL encoder & JSZip archive builder

@@ -38,7 +38,10 @@ const SCREW_PRESETS = {
 
 function getHostMagnetSpec(host) {
   const p = MAGNET_PRESETS[host.magnetPreset || '6x3'] || MAGNET_PRESETS['6x3'];
-  const pocketR = p.dia / 2 + 0.1; // +0.2 mm FDM hole clearance
+  // Open push-in: snug +0.2 mm dia (+0.10 mm R) press-fit.
+  // Embedded print-over: looser +0.5 mm dia (+0.25 mm R) drop-in fit so the magnet lays in safely mid-print without pressing on the build plate!
+  const radialClearance = host.magnetEmbed ? 0.25 : 0.1;
+  const pocketR = p.dia / 2 + radialClearance;
   const outerR = pocketR + 1.5;
   const pocketH = p.height + 0.2;
   return { pocketR, outerR, pocketH };
@@ -64,6 +67,11 @@ function buildTopConnectorCavity(type, x, z, yTop, yBottom, host, surfaceTopY = 
   const totalH = Math.max(3.5, yTop - yBottom);
   if (type === 'magnets') {
     const { pocketR, pocketH } = getHostMagnetSpec(host);
+    if (host.magnetEmbed) {
+      // Full pocketH (magnetHeight + 0.2 mm = 1 full layer nozzle clearance) sealed under a 0.4 mm (2-layer) bridge skin!
+      const h = Math.min(pocketH, Math.max(1.2, totalH - 0.8));
+      return makeCylinder(pocketR, pocketR, h, 24, x, yBottom + 0.4, z);
+    }
     const h = Math.min(pocketH, totalH - 1.0);
     return makeCylinder(pocketR, pocketR, h + 1.0, 24, x, yBottom - 1.0, z);
   }
@@ -88,6 +96,10 @@ function buildTopConnectorCavity(type, x, z, yTop, yBottom, host, surfaceTopY = 
 function buildBottomConnectorCavity(type, x, z, yBase, host) {
   if (type === 'magnets') {
     const { pocketR, pocketH } = getHostMagnetSpec(host);
+    if (host.magnetEmbed) {
+      // Sealed internal cavity under a 0.4 mm (2-layer) print-over bridge roof!
+      return makeCylinder(pocketR, pocketR, pocketH, 24, x, yBase, z);
+    }
     // Leaves solid bottom plate floor below yBase, cleanly carves out any lip inside the pocket
     return makeCylinder(pocketR, pocketR, pocketH + 3.0, 24, x, yBase, z);
   }
@@ -103,10 +115,255 @@ function buildBottomConnectorCavity(type, x, z, yBase, host) {
   return null;
 }
 
+export const GAMEPAD_PRESETS = {
+  snes: { name: 'SNES', width: 144, depth: 62, defaultDepth: 18 },
+  nes: { name: 'NES', width: 123, depth: 53, defaultDepth: 18 },
+  psx: { name: 'PSX', width: 155, depth: 95, defaultDepth: 22 },
+  n64: { name: 'N64', width: 160, depth: 150, defaultDepth: 22 },
+};
+
+/**
+ * Exact 2D tangent capsule connecting circle (x0, y0, r0) to circle (x1, y1, r1) in THREE.Shape XY coords
+ * (where +X -> +X and +Y -> -Z after extrudeVertical's -PI/2 X rotation).
+ */
+function makeTaperedCapsuleShape(x0, y0, r0, x1, y1, r1) {
+  const shape = new THREE.Shape();
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const dist = Math.hypot(dx, dy);
+  const safeR0 = Math.max(1.2, r0);
+  const safeR1 = Math.max(1.2, r1);
+  if (dist < Math.abs(safeR0 - safeR1) + 0.2) {
+    const r = Math.max(safeR0, safeR1);
+    shape.absarc(x0, y0, r, 0, Math.PI * 2, false);
+    return shape;
+  }
+  const baseAng = Math.atan2(dy, dx);
+  const cosA = THREE.MathUtils.clamp((safeR0 - safeR1) / dist, -0.98, 0.98);
+  const alpha = Math.acos(cosA);
+  shape.absarc(x0, y0, safeR0, baseAng + alpha, baseAng + Math.PI * 2 - alpha, false);
+  shape.absarc(x1, y1, safeR1, baseAng - alpha, baseAng + alpha, false);
+  shape.closePath();
+  return shape;
+}
+
+const GAMEPAD_GEO_CACHE = new Map();
+function getCachedGamepadGeo(key, builderFn) {
+  const hit = GAMEPAD_GEO_CACHE.get(key);
+  if (hit) return hit.clone();
+  const geo = builderFn();
+  if (GAMEPAD_GEO_CACHE.size > 80) {
+    const firstKey = GAMEPAD_GEO_CACHE.keys().next().value;
+    GAMEPAD_GEO_CACHE.get(firstKey)?.dispose();
+    GAMEPAD_GEO_CACHE.delete(firstKey);
+  }
+  GAMEPAD_GEO_CACHE.set(key, geo);
+  return geo.clone();
+}
+
+/**
+ * Exact 2D SNES dogbone THREE.Shape (zero CSG unions needed, < 0.4 ms!).
+ */
+function makeSnesShape(scale, inset) {
+  const cx = 41 * scale;
+  const r = Math.max(3, 31 * scale - inset);
+  const bh = Math.min(r - 0.3, Math.max(2, 26 * scale - inset));
+  const alpha = Math.asin(THREE.MathUtils.clamp(bh / r, 0.05, 0.98));
+  const shape = new THREE.Shape();
+  shape.absarc(cx, 0, r, -(Math.PI - alpha), Math.PI - alpha, false);
+  shape.absarc(-cx, 0, r, alpha, Math.PI * 2 - alpha, false);
+  shape.closePath();
+  return shape;
+}
+
+/**
+ * Build a watertight solid vertical prism matching the exact original retro controller silhouette
+ * ('snes' | 'nes' | 'psx' | 'n64') shrunk inward uniformly by `inset` mm.
+ * Top sits at yMin + height; bottom sits at yMin. Cached for instant 60 FPS slider responsiveness!
+ */
+function buildGamepadSolid(style, scale, inset, height, yMin) {
+  const s = Math.max(0.4, scale);
+  const ins = Math.max(0, inset);
+  const h = Math.max(0.4, height);
+  const key = `solid|${style}|${s.toFixed(3)}|${ins.toFixed(2)}|${h.toFixed(2)}`;
+
+  const baseGeo = getCachedGamepadGeo(key, () => {
+    if (style === 'nes') {
+      const w = Math.max(8, 123 * s - ins * 2);
+      const d = Math.max(8, 53 * s - ins * 2);
+      const cr = Math.max(0.6, 3.5 * s - ins);
+      return extrudeVertical(roundedRectShape(w, d, cr), h, 0, false);
+    }
+
+    if (style === 'snes') {
+      return extrudeVertical(makeSnesShape(s, ins), h, 0, false);
+    }
+
+    if (style === 'psx') {
+      // Iconic PlayStation 1 (155 × 95 mm): dual circular face lobes + center bridge + angled twin grips
+      const lobeR = Math.max(3, 28 * s - ins);
+      const lobeX = 44 * s;
+      const lobeZ = -16 * s;
+      const leftLobe = makeCylinder(lobeR, lobeR, h, 24, -lobeX, 0, lobeZ);
+      const rightLobe = makeCylinder(lobeR, lobeR, h, 24, lobeX, 0, lobeZ);
+      const bridge = makeBox(lobeX * 2, h, Math.max(4, 42 * s - ins * 2), 0, 0, lobeZ);
+      const gripL = extrudeVertical(
+        makeTaperedCapsuleShape(-46 * s, 14 * s, 24 * s - ins, -61 * s, -32 * s, 15.5 * s - ins),
+        h,
+        0,
+        false
+      );
+      const gripR = extrudeVertical(
+        makeTaperedCapsuleShape(46 * s, 14 * s, 24 * s - ins, 61 * s, -32 * s, 15.5 * s - ins),
+        h,
+        0,
+        false
+      );
+      return csgUnionGeos([leftLobe, rightLobe, bridge, gripL, gripR]);
+    }
+
+    // N64 Trident (160 × 150 mm): curved upper body + left, center, and right ergonomic prongs
+    const shoulderR = Math.max(3, 28 * s - ins);
+    const crownR = Math.max(3, 34 * s - ins);
+    const leftShoulder = makeCylinder(shoulderR, shoulderR, h, 22, -52 * s, 0, -36 * s);
+    const rightShoulder = makeCylinder(shoulderR, shoulderR, h, 22, 52 * s, 0, -36 * s);
+    const crown = makeCylinder(crownR, crownR, h, 24, 0, 0, -40 * s);
+    const upperBridge = extrudeVertical(
+      makeTaperedCapsuleShape(-52 * s, 36 * s, 26 * s - ins, 52 * s, 36 * s, 26 * s - ins),
+      h,
+      0,
+      false
+    );
+    const leftProng = extrudeVertical(
+      makeTaperedCapsuleShape(-56 * s, 28 * s, 18 * s - ins, -64 * s, -36 * s, 13.5 * s - ins),
+      h,
+      0,
+      false
+    );
+    const rightProng = extrudeVertical(
+      makeTaperedCapsuleShape(56 * s, 28 * s, 18 * s - ins, 64 * s, -36 * s, 13.5 * s - ins),
+      h,
+      0,
+      false
+    );
+    const centerProng = extrudeVertical(
+      makeTaperedCapsuleShape(0, 22 * s, 21 * s - ins, 0, -58 * s, 15.5 * s - ins),
+      h,
+      0,
+      false
+    );
+    return csgUnionGeos([
+      leftShoulder,
+      rightShoulder,
+      crown,
+      upperBridge,
+      leftProng,
+      rightProng,
+      centerProng,
+    ]);
+  });
+
+  if (Math.abs(yMin) > 1e-5) baseGeo.translate(0, yMin, 0);
+  return baseGeo;
+}
+
+/**
+ * Build a smoothly contoured Ergonomic Bottom solid (cached for instant slider updates!).
+ */
+function buildGamepadErgonomicSolid(style, scale, height, yMin) {
+  const s = Math.max(0.4, scale);
+  const h = Math.max(1.0, height);
+  const key = `ergo|${style}|${s.toFixed(3)}|${h.toFixed(2)}`;
+
+  const baseGeo = getCachedGamepadGeo(key, () => {
+    const bevelH = Math.min(5.2, Math.max(2.2, h * 0.4));
+    const steps = [
+      { fracY: 0.0, ins: 4.4 },
+      { fracY: 0.34, ins: 2.1 },
+      { fracY: 0.68, ins: 0.7 },
+      { fracY: 1.0, ins: 0.0 },
+    ];
+    const slices = [];
+    for (let i = 0; i < steps.length - 1; i++) {
+      const y0 = steps[i].fracY * bevelH;
+      const y1 = steps[i + 1].fracY * bevelH;
+      slices.push(buildGamepadSolid(style, s, steps[i].ins, y1 - y0 + 0.15, y0));
+    }
+    const upperH = Math.max(0.5, h - bevelH);
+    slices.push(buildGamepadSolid(style, s, 0, upperH + 0.15, bevelH - 0.15));
+    return csgUnionGeos(slices);
+  });
+
+  if (Math.abs(yMin) > 1e-5) baseGeo.translate(0, yMin, 0);
+  return baseGeo;
+}
+
+/**
+ * Fast 2D point-in-gamepad test (in XZ plane) for crisp contour-clipped grid overlays.
+ */
+function isInsideGamepad2D(x, z, style, scale, inset = 0) {
+  const s = Math.max(0.4, scale);
+  const ins = Math.max(0, inset);
+  const inCircle = (cx, cz, r) => Math.hypot(x - cx, z - cz) <= Math.max(0.5, r);
+  const inCapsule = (x0, z0, r0, x1, z1, r1) => {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const lenSq = Math.max(1e-6, dx * dx + dz * dz);
+    const t = THREE.MathUtils.clamp(((x - x0) * dx + (z - z0) * dz) / lenSq, 0, 1);
+    const px = x0 + t * dx;
+    const pz = z0 + t * dz;
+    const r = Math.max(0.5, r0 + (r1 - r0) * t);
+    return Math.hypot(x - px, z - pz) <= r;
+  };
+
+  if (style === 'nes') {
+    const hw = Math.max(4, (123 * s) / 2 - ins);
+    const hd = Math.max(4, (53 * s) / 2 - ins);
+    return Math.abs(x) <= hw && Math.abs(z) <= hd;
+  }
+  if (style === 'snes') {
+    const cx = 41 * s;
+    const r = 31 * s - ins;
+    const bh = 26 * s - ins;
+    return inCircle(-cx, 0, r) || inCircle(cx, 0, r) || (Math.abs(x) <= cx && Math.abs(z) <= bh);
+  }
+  if (style === 'psx') {
+    const lobeR = 28 * s - ins;
+    const lobeX = 44 * s;
+    const lobeZ = -16 * s;
+    return (
+      inCircle(-lobeX, lobeZ, lobeR) ||
+      inCircle(lobeX, lobeZ, lobeR) ||
+      (Math.abs(x) <= lobeX && Math.abs(z - lobeZ) <= 21 * s - ins) ||
+      inCapsule(-46 * s, -14 * s, 24 * s - ins, -61 * s, 32 * s, 15.5 * s - ins) ||
+      inCapsule(46 * s, -14 * s, 24 * s - ins, 61 * s, 32 * s, 15.5 * s - ins)
+    );
+  }
+  // N64
+  return (
+    inCircle(-52 * s, -36 * s, 28 * s - ins) ||
+    inCircle(52 * s, -36 * s, 28 * s - ins) ||
+    inCircle(0, -40 * s, 34 * s - ins) ||
+    inCapsule(-52 * s, -36 * s, 26 * s - ins, 52 * s, -36 * s, 26 * s - ins) ||
+    inCapsule(-56 * s, -28 * s, 18 * s - ins, -64 * s, 36 * s, 13.5 * s - ins) ||
+    inCapsule(56 * s, -28 * s, 18 * s - ins, 64 * s, 36 * s, 13.5 * s - ins) ||
+    inCapsule(0, -22 * s, 21 * s - ins, 0, 58 * s, 15.5 * s - ins)
+  );
+}
+
 /**
  * Compute physical dimensions (mm) of the host surface from U grid units + design tokens.
  */
 export function getHostDimensions(host, tokens) {
+  if (host.shape === 'gamepad') {
+    const preset = GAMEPAD_PRESETS[host.gamepadStyle || 'snes'] || GAMEPAD_PRESETS.snes;
+    const scale = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+    const width = preset.width * scale;
+    const depth = preset.depth * scale;
+    const radius = Math.max(width, depth) / 2;
+    const cubeHeight = host.depth ?? preset.defaultDepth;
+    return { width, depth, radius, cubeHeight };
+  }
   const u = tokens.unitMm;
   const gap = Math.max(0, tokens.gapMm ?? 0);
   const margin = tokens.marginMm;
@@ -178,32 +435,91 @@ function getScalingConnectorPositions(host, tokens, bossOuterR) {
   const wall = Math.max(1.2, host.wall);
   const clearance = THREE.MathUtils.clamp(host.lidClearance ?? 0.45, 0.05, 2.0);
 
+  const shiftX = Number(host.bossShiftX ?? 0);
+  const shiftY = Number(host.bossShiftY ?? 0);
+
+  if (host.shape === 'gamepad') {
+    const style = host.gamepadStyle || 'snes';
+    const s = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+    const clampedWall = Math.min(wall, 6.0);
+    const pad = clampedWall + clearance + bossOuterR;
+    let pts;
+    if (style === 'nes') {
+      const bx = Math.max(6, (123 * s) / 2 - pad);
+      const bz = Math.max(6, (53 * s) / 2 - pad);
+      pts = [
+        [-bx, -bz],
+        [bx, -bz],
+        [-bx, bz],
+        [bx, bz],
+      ];
+    } else if (style === 'snes') {
+      // Positioned on the 4 center-bridge corners so BOTH left/right discs (D-Pad/ABXY) AND L/R curved shoulders stay 100% clear!
+      const bx = 20 * s;
+      const bz = Math.max(6, 26 * s - pad);
+      pts = [
+        [-bx, -bz],
+        [bx, -bz],
+        [-bx, bz],
+        [bx, bz],
+      ];
+    } else if (style === 'psx') {
+      // Top center bridge (clear of L1/R1 shoulders & D-Pad/ABXY) + bottom palm grip tips!
+      const topZ = -16 * s - Math.max(6, 21 * s - pad);
+      pts = [
+        [-18 * s, topZ],
+        [18 * s, topZ],
+        [-60.5 * s, 31.5 * s],
+        [60.5 * s, 31.5 * s],
+      ];
+    } else {
+      // N64: top crown shoulders + very tips of all 3 prongs!
+      const topZ = -36 * s - Math.max(6, 28 * s - pad);
+      pts = [
+        [-52 * s, topZ],
+        [52 * s, topZ],
+        [-64 * s, 35.5 * s],
+        [64 * s, 35.5 * s],
+        [0, 57.5 * s],
+      ];
+    }
+    return pts.map(([x, z]) => [
+      x === 0 ? 0 : Math.sign(x) * Math.max(bossOuterR + 1, Math.abs(x) + shiftX),
+      z + shiftY,
+    ]);
+  }
+
   if (host.shape === 'square' || host.shape === 'cube') {
     const clampedWall = Math.min(wall, Math.min(width, depth) / 4);
     const cr = host.shape === 'square' ? Math.max(0.2, host.cornerRadius ?? 3.5) : 2.0;
     const innerCR = Math.max(0.5, cr - clampedWall);
     const cornerPull = Math.max(0, innerCR - bossOuterR) * 0.32;
-    const bx = Math.max(0, width / 2 - clampedWall - clearance - bossOuterR - cornerPull);
-    const bz = Math.max(0, depth / 2 - clampedWall - clearance - bossOuterR - cornerPull);
+    const maxBx = Math.max(0, width / 2 - clampedWall - clearance - bossOuterR - cornerPull);
+    const maxBz = Math.max(0, depth / 2 - clampedWall - clearance - bossOuterR - cornerPull);
+    const bx = THREE.MathUtils.clamp(maxBx + shiftX, bossOuterR + 1, maxBx);
+    const bzTop = THREE.MathUtils.clamp(-maxBz + shiftY, -maxBz, maxBz - bossOuterR * 2);
+    const bzBot = THREE.MathUtils.clamp(maxBz + shiftY, -maxBz + bossOuterR * 2, maxBz);
     return [
-      [-bx, -bz],
-      [bx, -bz],
-      [-bx, bz],
-      [bx, bz],
+      [-bx, bzTop],
+      [bx, bzTop],
+      [-bx, bzBot],
+      [bx, bzBot],
     ];
   }
 
-  // Circle & Sphere: 4 radial positions at 45° diagonals tucked tight against the inner wall
+  // Circle & Sphere: 4 radial positions at configurable angle & inset tucked inside the inner wall
   const clampedWall = host.shape === 'sphere' ? Math.min(wall, radius / 4) : Math.min(wall, radius / 3);
+  const extraInset = Math.max(0, Number(host.bossInsetMm ?? 0));
+  const baseAngle = Number(host.bossAngleDeg ?? 45);
   let rInner;
   if (host.shape === 'sphere') {
     const lipSpec = getSphereLipSpec(host, radius, clampedWall);
-    rInner = Math.max(bossOuterR + 1, lipSpec.innerBaseR - clearance - bossOuterR);
+    rInner = Math.max(bossOuterR + 1, lipSpec.innerBaseR - clearance - bossOuterR - extraInset);
   } else {
-    rInner = Math.max(bossOuterR + 1, radius - clampedWall - clearance - bossOuterR);
+    rInner = Math.max(bossOuterR + 1, radius - clampedWall - clearance - bossOuterR - extraInset);
   }
-  return [45, 135, 225, 315].map((deg) => {
-    const rad = THREE.MathUtils.degToRad(deg);
+  return [0, 90, 180, 270].map((offset) => {
+    const rad = THREE.MathUtils.degToRad(baseAngle + offset);
     return [Math.cos(rad) * rInner, Math.sin(rad) * rInner];
   });
 }
@@ -236,7 +552,8 @@ function buildTopConnectorBoss(type, x, z, yTop, yBottom, host) {
 function buildBottomConnectorBoss(type, x, z, yBase, host) {
   if (type === 'magnets') {
     const { outerR, pocketH } = getHostMagnetSpec(host);
-    return makeCylinder(outerR, outerR, pocketH + 0.25, 24, x, yBase - 0.25, z);
+    const roofExtra = host.magnetEmbed ? 0.4 : 0;
+    return makeCylinder(outerR, outerR, pocketH + roofExtra + 0.25, 24, x, yBase - 0.25, z);
   }
   if (type === 'screws') {
     const { outerR } = getHostScrewSpec(host);
@@ -367,6 +684,9 @@ function buildHollowLowerHemisphere(radius, wall, flatBottomY, lipOpts = null) {
  */
 function buildHostGridfinityFoot(host, tokens, bottomY) {
   if (!host.gridfinityBase) return null;
+  if (host.shape === 'gamepad' && (host.gamepadBottom || 'flat') === 'ergonomic') {
+    return null; // Ergonomic rounded bottom cannot carry a flat Gridfinity base
+  }
   const { width, depth, radius } = getHostDimensions(host, tokens);
   const pitch = 42.0;
   const includePartial = host.gridfinityPartial ?? true;
@@ -430,8 +750,13 @@ function buildHostGridfinityFoot(host, tokens, bottomY) {
       if (baseHoles !== 'none') {
         for (const mx of [-13.0, 13.0]) {
           for (const mz of [-13.0, 13.0]) {
-            // Standard 6×2 mm press-fit magnet pocket (Ø6.2 × 2.2 mm deep) facing downward
-            cuts.push(makeCylinder(3.1, 3.1, 2.6, 24, cx + mx, bottomY - 4.75 - 0.4, cz + mz));
+            if (baseHoles === 'magnets' && host.magnetEmbed) {
+              // Sealed 6×2 mm Gridfinity magnet cavity with drop-in Ø6.5 mm clearance under a 0.4 mm print-over skin!
+              cuts.push(makeCylinder(3.25, 3.25, 2.2, 24, cx + mx, bottomY - 4.75 + 0.4, cz + mz));
+            } else {
+              // Standard 6×2 mm press-fit magnet pocket (Ø6.2 × 2.2 mm deep) facing downward
+              cuts.push(makeCylinder(3.1, 3.1, 2.6, 24, cx + mx, bottomY - 4.75 - 0.4, cz + mz));
+            }
             if (baseHoles === 'magnets_m3') {
               cuts.push(makeCylinder(1.6, 1.6, 4.4, 18, cx + mx, bottomY - 4.75 - 0.2, cz + mz));
             }
@@ -449,9 +774,16 @@ function buildHostGridfinityFoot(host, tokens, bottomY) {
   if (includePartial) {
     const clipH = 4.75 + overlap + 4.0;
     const clipY = bottomY - 4.75 - 1.5;
-    const clipGeo = isCircle
-      ? makeCylinder(surfW / 2, surfW / 2, clipH, 64, 0, clipY, 0)
-      : extrudeVertical(roundedRectShape(surfW, surfD, surfCR), clipH, clipY, false);
+    let clipGeo;
+    if (host.shape === 'gamepad') {
+      const style = host.gamepadStyle || 'snes';
+      const scale = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+      clipGeo = buildGamepadSolid(style, scale, 0, clipH, clipY);
+    } else if (isCircle) {
+      clipGeo = makeCylinder(surfW / 2, surfW / 2, clipH, 64, 0, clipY, 0);
+    } else {
+      clipGeo = extrudeVertical(roundedRectShape(surfW, surfD, surfCR), clipH, clipY, false);
+    }
     footGeo = csgIntersect(footGeo, clipGeo);
   }
   return footGeo;
@@ -496,7 +828,7 @@ export function buildHostGeometry(host, tokens) {
       const cavities = [];
       if (connType !== 'lip') {
         const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
-        const bossH = connType === 'magnets' ? magSpec.pocketH + 0.6 : 3.8;
+        const bossH = connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 1.0 : 0.6) : 3.8;
         for (const [bx, bz] of positions) {
           const boss = buildTopConnectorBoss(connType, bx, bz, -thick, -thick - bossH, host);
           if (boss) geos.push(boss);
@@ -523,7 +855,7 @@ export function buildHostGeometry(host, tokens) {
     const cavities = [];
     if (connType !== 'lip') {
       const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
-      const bossBottomY = -boxDepth + (connType === 'magnets' ? magSpec.pocketH + 0.2 : 3.4);
+      const bossBottomY = -boxDepth + (connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 0.6 : 0.2) : 3.4);
       for (const [bx, bz] of positions) {
         const boss = buildTopConnectorBoss(connType, bx, bz, -thick, bossBottomY, host);
         if (boss) geos.push(boss);
@@ -555,7 +887,7 @@ export function buildHostGeometry(host, tokens) {
       const cavities = [];
       if (connType !== 'lip') {
         const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
-        const bossH = connType === 'magnets' ? magSpec.pocketH + 0.6 : 3.8;
+        const bossH = connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 1.0 : 0.6) : 3.8;
         for (const [bx, bz] of positions) {
           const boss = buildTopConnectorBoss(connType, bx, bz, -thick, -thick - bossH, host);
           if (boss) geos.push(boss);
@@ -582,7 +914,7 @@ export function buildHostGeometry(host, tokens) {
     const cavities = [];
     if (connType !== 'lip') {
       const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
-      const bossBottomY = -boxDepth + (connType === 'magnets' ? magSpec.pocketH + 0.2 : 3.4);
+      const bossBottomY = -boxDepth + (connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 0.6 : 0.2) : 3.4);
       for (const [bx, bz] of positions) {
         const boss = buildTopConnectorBoss(connType, bx, bz, -thick, bossBottomY, host);
         if (boss) geos.push(boss);
@@ -616,7 +948,7 @@ export function buildHostGeometry(host, tokens) {
       const cavities = [];
       if (connType !== 'lip') {
         const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
-        const bossH = connType === 'magnets' ? magSpec.pocketH + 0.6 : 3.8;
+        const bossH = connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 1.0 : 0.6) : 3.8;
         for (const [bx, bz] of positions) {
           const boss = buildTopConnectorBoss(connType, bx, bz, halfH - thick, halfH - thick - bossH, host);
           if (boss) geos.push(boss);
@@ -642,7 +974,7 @@ export function buildHostGeometry(host, tokens) {
     const cavities = [];
     if (connType !== 'lip') {
       const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
-      const bossBottomY = -halfH + (connType === 'magnets' ? magSpec.pocketH + 0.2 : 3.4);
+      const bossBottomY = -halfH + (connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 0.6 : 0.2) : 3.4);
       const bossTopY = Math.min(halfH - thick, bossBottomY + 12);
       for (const [bx, bz] of positions) {
         const boss = buildTopConnectorBoss(connType, bx, bz, bossTopY, bossBottomY, host);
@@ -742,6 +1074,63 @@ export function buildHostGeometry(host, tokens) {
     return subtractHostCavities(csgUnionGeos(geos), cavities);
   }
 
+  if (host.shape === 'gamepad') {
+    const style = host.gamepadStyle || 'snes';
+    const scale = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+    const isErgo = (host.gamepadBottom || 'flat') === 'ergonomic';
+    const boxDepth = Math.max(thick + 6, host.depth);
+    const clampedWall = Math.min(wall, 6.0);
+
+    if (!host.boxMode) {
+      const solidH = Math.max(thick, isErgo ? boxDepth : thick);
+      const base = isErgo
+        ? buildGamepadErgonomicSolid(style, scale, solidH, -solidH)
+        : buildGamepadSolid(style, scale, 0, solidH, -solidH);
+      const gf = buildHostGridfinityFoot(host, tokens, -solidH);
+      return gf ? csgUnionGeos([base, gf]) : base;
+    }
+
+    if (wallsOnBottom) {
+      // Flat Top Faceplate Lid + downward contoured alignment lip + corner bosses
+      const geos = [buildGamepadSolid(style, scale, 0, thick, -thick)];
+      const lipOuter = buildGamepadSolid(style, scale, clampedWall + clearance, 2.6, -thick - 2.4);
+      const lipInner = buildGamepadSolid(style, scale, clampedWall + clearance + 1.8, 3.4, -thick - 2.8);
+      geos.push(subtractHostCavities(lipOuter, [lipInner]));
+
+      const cavities = [];
+      if (connType !== 'lip') {
+        const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
+        const bossH = connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 1.0 : 0.6) : 3.8;
+        for (const [bx, bz] of positions) {
+          const boss = buildTopConnectorBoss(connType, bx, bz, -thick, -thick - bossH, host);
+          if (boss) geos.push(boss);
+          const cav = buildTopConnectorCavity(connType, bx, bz, -thick, -thick - bossH, host);
+          if (cav) cavities.push(cav);
+        }
+      }
+      return subtractHostCavities(csgUnionGeos(geos), cavities);
+    }
+
+    // Hollow Gamepad Top Shell = outer gamepad prism MINUS inner inset cavity
+    const outerBlock = buildGamepadSolid(style, scale, 0, boxDepth, -boxDepth);
+    const innerCavity = buildGamepadSolid(style, scale, clampedWall, boxDepth - thick + 1.0, -boxDepth - 1.0);
+    const shell = subtractHostCavities(outerBlock, [innerCavity]);
+
+    const geos = [shell];
+    const cavities = [];
+    if (connType !== 'lip') {
+      const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
+      const bossBottomY = -boxDepth + (connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 0.6 : 0.2) : 3.4);
+      for (const [bx, bz] of positions) {
+        const boss = buildTopConnectorBoss(connType, bx, bz, -thick, bossBottomY, host);
+        if (boss) geos.push(boss);
+        const cav = buildTopConnectorCavity(connType, bx, bz, -thick, bossBottomY, host);
+        if (cav) cavities.push(cav);
+      }
+    }
+    return subtractHostCavities(csgUnionGeos(geos), cavities);
+  }
+
   return makeBox(width, thick, depth, 0, -thick, 0);
 }
 
@@ -786,21 +1175,15 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
 
       if (connType !== 'lip') {
         const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
-        const topBossY = tubH - (connType === 'magnets' ? magSpec.pocketH + 0.8 : 4.0);
+        const topBossY = tubH - (connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 1.2 : 0.8) : 4.0);
         const colH = Math.max(3.5, topBossY - plateThick) + 0.25;
         for (const [bx, bz] of positions) {
           geos.push(makeCylinder(bossOuterR, bossOuterR, colH, 24, bx, plateThick - 0.25, bz));
           if (connType === 'magnets') {
             cavities.push(
-              makeCylinder(
-                magSpec.pocketR,
-                magSpec.pocketR,
-                magSpec.pocketH + 1.0,
-                24,
-                bx,
-                topBossY - magSpec.pocketH,
-                bz
-              )
+              host.magnetEmbed
+                ? makeCylinder(magSpec.pocketR, magSpec.pocketR, magSpec.pocketH, 24, bx, topBossY - 0.4 - magSpec.pocketH, bz)
+                : makeCylinder(magSpec.pocketR, magSpec.pocketR, magSpec.pocketH + 1.0, 24, bx, topBossY - magSpec.pocketH, bz)
             );
           } else if (connType === 'screws') {
             // Blind self-tapping pilot hole down into the Bottom Tub corner pillar (screws enter from Top Deckel!)
@@ -850,21 +1233,15 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
 
       if (connType !== 'lip') {
         const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
-        const topBossY = tubH - (connType === 'magnets' ? magSpec.pocketH + 0.8 : 4.0);
+        const topBossY = tubH - (connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 1.2 : 0.8) : 4.0);
         const colH = Math.max(3.5, topBossY - plateThick) + 0.25;
         for (const [bx, bz] of positions) {
           geos.push(makeCylinder(bossOuterR, bossOuterR, colH, 24, bx, plateThick - 0.25, bz));
           if (connType === 'magnets') {
             cavities.push(
-              makeCylinder(
-                magSpec.pocketR,
-                magSpec.pocketR,
-                magSpec.pocketH + 1.0,
-                24,
-                bx,
-                topBossY - magSpec.pocketH,
-                bz
-              )
+              host.magnetEmbed
+                ? makeCylinder(magSpec.pocketR, magSpec.pocketR, magSpec.pocketH, 24, bx, topBossY - 0.4 - magSpec.pocketH, bz)
+                : makeCylinder(magSpec.pocketR, magSpec.pocketR, magSpec.pocketH + 1.0, 24, bx, topBossY - magSpec.pocketH, bz)
             );
           } else if (connType === 'screws') {
             // Blind self-tapping pilot hole down into the Bottom Tub corner pillar (screws enter from Top Deckel!)
@@ -911,21 +1288,15 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
 
       if (connType !== 'lip') {
         const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
-        const topBossY = tubH - (connType === 'magnets' ? magSpec.pocketH + 0.8 : 4.0);
+        const topBossY = tubH - (connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 1.2 : 0.8) : 4.0);
         const colH = Math.max(3.5, topBossY - plateThick) + 0.25;
         for (const [bx, bz] of positions) {
           geos.push(makeCylinder(bossOuterR, bossOuterR, colH, 24, bx, plateThick - 0.25, bz));
           if (connType === 'magnets') {
             cavities.push(
-              makeCylinder(
-                magSpec.pocketR,
-                magSpec.pocketR,
-                magSpec.pocketH + 1.0,
-                24,
-                bx,
-                topBossY - magSpec.pocketH,
-                bz
-              )
+              host.magnetEmbed
+                ? makeCylinder(magSpec.pocketR, magSpec.pocketR, magSpec.pocketH, 24, bx, topBossY - 0.4 - magSpec.pocketH, bz)
+                : makeCylinder(magSpec.pocketR, magSpec.pocketR, magSpec.pocketH + 1.0, 24, bx, topBossY - magSpec.pocketH, bz)
             );
           } else if (connType === 'screws') {
             // Blind self-tapping pilot hole down into the Bottom Tub corner pillar (screws enter from Top Deckel!)
@@ -1062,9 +1433,11 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
           }
 
           if (connType === 'magnets') {
-            const h = Math.min(magSpec.pocketH, bossH - 1.0);
+            const h = Math.min(magSpec.pocketH, bossH - 1.2);
             cavities.push(
-              makeCylinder(magSpec.pocketR, magSpec.pocketR, h + 1.0, 24, bx, bTop - h, bz)
+              host.magnetEmbed
+                ? makeCylinder(magSpec.pocketR, magSpec.pocketR, h, 24, bx, bTop - 0.4 - h, bz)
+                : makeCylinder(magSpec.pocketR, magSpec.pocketR, h + 1.0, 24, bx, bTop - h, bz)
             );
           } else if (connType === 'screws') {
             const yOuterBot = Math.max(
@@ -1096,6 +1469,63 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
               cavities.push(bore);
             }
           }
+        }
+      }
+    }
+  } else if (host.shape === 'gamepad') {
+    const style = host.gamepadStyle || 'snes';
+    const scale = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+    const isErgo = (host.gamepadBottom || 'flat') === 'ergonomic';
+    const clampedWall = Math.min(wall, 6.0);
+
+    if (wallsOnBottom) {
+      const tubH = Math.max(plateThick + 6, host.depth - thick);
+      const outerTub = isErgo
+        ? buildGamepadErgonomicSolid(style, scale, tubH, 0)
+        : buildGamepadSolid(style, scale, 0, tubH, 0);
+      const floorT = isErgo ? 3.2 : plateThick;
+      const innerCav = buildGamepadSolid(style, scale, clampedWall, tubH - floorT + 1.0, floorT);
+      geos.push(subtractHostCavities(outerTub, [innerCav]));
+
+      if (connType !== 'lip') {
+        const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
+        const topBossY = tubH - (connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 1.2 : 0.8) : 4.0);
+        const colH = Math.max(3.5, topBossY - floorT) + 0.25;
+        for (const [bx, bz] of positions) {
+          geos.push(makeCylinder(bossOuterR, bossOuterR, colH, 24, bx, floorT - 0.25, bz));
+          if (connType === 'magnets') {
+            cavities.push(
+              host.magnetEmbed
+                ? makeCylinder(magSpec.pocketR, magSpec.pocketR, magSpec.pocketH, 24, bx, topBossY - 0.4 - magSpec.pocketH, bz)
+                : makeCylinder(magSpec.pocketR, magSpec.pocketR, magSpec.pocketH + 1.0, 24, bx, topBossY - magSpec.pocketH, bz)
+            );
+          } else if (connType === 'screws') {
+            const pilotBotY = Math.max(1.2, topBossY - 9.0);
+            cavities.push(
+              makeCylinder(screwSpec.tapR, screwSpec.tapR, topBossY - pilotBotY + 1.5, 24, bx, pilotBotY, bz)
+            );
+          }
+        }
+      }
+    } else {
+      const baseH = isErgo ? 5.2 : plateThick;
+      const baseGeo = isErgo
+        ? buildGamepadErgonomicSolid(style, scale, baseH, 0)
+        : buildGamepadSolid(style, scale, 0, baseH, 0);
+      geos.push(baseGeo);
+
+      // Matching contoured upward alignment lip
+      const lipOuter = buildGamepadSolid(style, scale, clampedWall + clearance, 2.6, baseH - 0.2);
+      const lipInner = buildGamepadSolid(style, scale, clampedWall + clearance + 1.8, 3.4, baseH - 0.6);
+      geos.push(subtractHostCavities(lipOuter, [lipInner]));
+
+      if (connType !== 'lip') {
+        const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
+        for (const [bx, bz] of positions) {
+          const boss = buildBottomConnectorBoss(connType, bx, bz, baseH, host);
+          if (boss) geos.push(boss);
+          const cav = buildBottomConnectorCavity(connType, bx, bz, baseH, host);
+          if (cav) cavities.push(cav);
         }
       }
     }
@@ -1327,33 +1757,145 @@ export function snapToHostSurface(
       p.y = snapY(p.y);
       n.set(0, 0, sgn);
     }
+  } else if (host.shape === 'gamepad') {
+    const style = host.gamepadStyle || 'snes';
+    const s = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+    const thick = Math.max(1.5, host.thickness);
+    const boxDepth = Math.max(thick + 6, host.depth);
+    const isErgo = (host.gamepadBottom || 'flat') === 'ergonomic';
+    const wallsOnBottom = host.boxMode && (host.wallsOn || 'bottom') === 'bottom';
+    const floorH = wallsOnBottom ? (isErgo ? 3.2 : 2.4) : isErgo ? 5.2 : 2.4;
+
+    if (Math.abs(n.y) > 0.5) {
+      p.x = Math.round((p.x - ox) / step) * step + ox;
+      p.z = Math.round((p.z - oz) / step) * step + oz;
+      if (target === 'bottom') {
+        const sgn = n.y >= 0 ? 1 : -1;
+        p.y = sgn > 0 ? floorH : 0;
+        n.set(0, sgn, 0);
+      } else {
+        const sgn = n.y >= 0 ? 1 : -1;
+        p.y = sgn > 0 ? 0 : -thick;
+        n.set(0, sgn, 0);
+      }
+    } else {
+      // Side walls of Gamepad Case: crisp vertical Y snapping + symmetrical perimeter/angular snapping!
+      n.y = 0;
+      if (n.lengthSq() > 1e-6) n.normalize();
+      else n.set(0, 0, 1);
+
+      if (target === 'bottom') {
+        const tubH = Math.max(8.4, host.depth - thick);
+        const tubCenterY = (floorH + tubH) / 2;
+        const tubStepY = Math.max(1.0, ((tubH - floorH) / 2) * tokens.snapFraction);
+        p.y = wallsOnBottom
+          ? THREE.MathUtils.clamp(
+              Math.round((p.y - tubCenterY) / tubStepY) * tubStepY + tubCenterY,
+              floorH + 1.0,
+              tubH - 1.5
+            )
+          : floorH / 2;
+      } else if (host.boxMode && !wallsOnBottom) {
+        const wallCenterY = -(thick + boxDepth) / 2;
+        const wallStepY = Math.max(1.0, ((boxDepth - thick) / 2) * tokens.snapFraction);
+        p.y = THREE.MathUtils.clamp(
+          Math.round((p.y - wallCenterY) / wallStepY) * wallStepY + wallCenterY,
+          -boxDepth + 2,
+          -thick - 1
+        );
+      } else {
+        p.y = -thick / 2;
+      }
+
+      // Horizontal / angular snapping along the controller's side border
+      if (style === 'nes') {
+        const halfW = (123 * s) / 2;
+        const halfD = (53 * s) / 2;
+        if (Math.abs(n.x) >= Math.abs(n.z)) {
+          const sgn = Math.sign(n.x) || 1;
+          p.x = sgn * halfW;
+          p.z = Math.round((p.z - oz) / step) * step + oz;
+          n.set(sgn, 0, 0);
+        } else {
+          const sgn = Math.sign(n.z) || 1;
+          p.z = sgn * halfD;
+          p.x = Math.round((p.x - ox) / step) * step + ox;
+          n.set(0, 0, sgn);
+        }
+      } else if (style === 'snes') {
+        const cx = 41 * s;
+        const discR = 31 * s;
+        const bridgeH = 26 * s;
+        const angStep = Math.max(Math.PI / 32, (Math.PI / 8) * tokens.snapFraction);
+        if (Math.abs(p.x) > 24 * s) {
+          // Left or right SNES circular shoulder disc: lock flush to exact disc radius & snap angle symmetrically!
+          const side = Math.sign(p.x) || 1;
+          const centerX = side * cx;
+          const theta = Math.round(Math.atan2(p.z, p.x - centerX) / angStep) * angStep;
+          p.x = centerX + Math.cos(theta) * discR;
+          p.z = Math.sin(theta) * discR;
+          n.set(Math.cos(theta), 0, Math.sin(theta)).normalize();
+        } else {
+          // Flat center bridge top/bottom wall
+          const sgn = Math.sign(n.z) || 1;
+          p.x = Math.round((p.x - ox) / step) * step + ox;
+          p.z = sgn * bridgeH;
+          n.set(0, 0, sgn);
+        }
+      } else {
+        // PSX & N64: snap along the wall's dominant axis (X or Z) to the sub-grid step for symmetrical L/R placement
+        if (Math.abs(n.x) >= Math.abs(n.z)) {
+          p.z = Math.round((p.z - oz) / step) * step + oz;
+        } else {
+          p.x = Math.round((p.x - ox) / step) * step + ox;
+        }
+      }
+    }
   } else if (host.shape === 'sphere') {
     const { radius: r } = getHostDimensions(host, tokens);
     const { pct, flatY, isDomeOnly } = getSphereCutSpec(host, r);
+    const clampedWall = Math.min(Math.max(1.2, host.wall), r / 4);
+    const innerR = Math.max(4, r - clampedWall);
+    const clampedFlatY = THREE.MathUtils.clamp(flatY, -r, -clampedWall - 2);
+    const innerBottomY = Math.min(-clampedWall, clampedFlatY + clampedWall);
+
     if (target === 'bottom' && isDomeOnly) {
+      // Half-Sphere / Low Dome (<= 50%) flat circular bottom lid: top (y = 2.4) & underside (y = 0)
       p.x = snapX(p.x);
       p.z = snapZ(p.z);
       p.y = n.y >= 0 ? 2.4 : 0;
       n.set(0, n.y >= 0 ? 1 : -1, 0);
-    } else if (pct < 99.5 && n.y < -0.85) {
-      // Flat bottom face on half-sphere / 3/4 sphere
+    } else if (target === 'bottom' && !isDomeOnly && pct < 99.5 && n.y > 0.85 && p.y <= innerBottomY + 2.5) {
+      // > 50% Lower Bowl: INSIDE flat circular floor (facing +Y)!
       p.x = snapX(p.x);
       p.z = snapZ(p.z);
-      p.y = flatY;
+      p.y = innerBottomY;
+      n.set(0, 1, 0);
+    } else if (pct < 99.5 && n.y < -0.85 && p.y <= clampedFlatY + 2.5) {
+      // Flat outer bottom face on cut-off sphere / lower bowl (facing -Y)!
+      p.x = snapX(p.x);
+      p.z = snapZ(p.z);
+      p.y = host.boxMode && target === 'bottom' ? clampedFlatY : flatY;
       n.set(0, -1, 0);
     } else {
+      // Curved spherical surface (handles BOTH outer convex wall AND inner concave wall in Box Mode!)
+      const isInnerWall = host.boxMode && p.dot(n) < 0;
+      const surfR = isInnerWall ? innerR : r;
       const dir = p.clone().normalize();
       const angularStep = Math.max(0.08, step / r);
+      const lonCount = Math.max(8, Math.round((Math.PI * 2) / angularStep));
+      const thetaStep = (Math.PI * 2) / lonCount;
       const phi = Math.acos(THREE.MathUtils.clamp(dir.y, -1, 1));
       const theta = Math.atan2(dir.z, dir.x);
       const sPhi = Math.round(phi / angularStep) * angularStep;
-      const sTheta = Math.round(theta / angularStep) * angularStep;
-      n.set(
+      const sTheta = Math.round(theta / thetaStep) * thetaStep;
+      const outDir = new THREE.Vector3(
         Math.sin(sPhi) * Math.cos(sTheta),
         Math.cos(sPhi),
         Math.sin(sPhi) * Math.sin(sTheta)
       ).normalize();
-      p.copy(n).multiplyScalar(r);
+      p.copy(outDir).multiplyScalar(surfR);
+      n.copy(isInnerWall ? outDir.clone().negate() : outDir);
     }
   }
 
@@ -1713,6 +2255,166 @@ export function createHostGridHelper(host, tokens, options = {}) {
         }
       }
     }
+  } else if (host.shape === 'gamepad') {
+    const style = host.gamepadStyle || 'snes';
+    const scale = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+    const halfW = width / 2;
+    const halfD = depth / 2;
+    const halfCellsX = Math.ceil(halfW / u) + 1;
+    const halfCellsZ = Math.ceil(halfD / u) + 1;
+    const minX = -(halfCellsX - 0.5) * u;
+    const minZ = -(halfCellsZ - 0.5) * u;
+    const stepsX = (halfCellsX * 2 - 1) * subDivs;
+    const stepsZ = (halfCellsZ * 2 - 1) * subDivs;
+    const thick = Math.max(1.5, host.thickness);
+    const clampedWall = Math.min(Math.max(1.2, host.wall), 6.0);
+    const isErgo = (host.gamepadBottom || 'flat') === 'ergonomic';
+
+    const gpPlanes =
+      bottomY !== null
+        ? isErgo
+          ? [{ py: eps, ins: 0.4 }]
+          : [
+              { py: eps, ins: 0.4 },
+              { py: bottomY - eps, ins: 0.4 },
+            ]
+        : host.boxMode
+        ? [
+            { py: eps, ins: 0.4 },
+            { py: -thick - eps, ins: clampedWall + 0.4 },
+          ]
+        : [{ py: eps, ins: 0.4 }];
+
+    const sampleStep = 3.0;
+    for (const { py, ins } of gpPlanes) {
+      for (let i = 0; i <= stepsX; i++) {
+        const x = minX + i * step;
+        if (Math.abs(x) > halfW) continue;
+        const target = i % subDivs === 0 ? majorPts : minorPts;
+        let runStart = null;
+        for (let z = -halfD - sampleStep; z <= halfD + sampleStep; z += sampleStep) {
+          const inside = isInsideGamepad2D(x, z, style, scale, ins);
+          if (inside && runStart === null) {
+            runStart = z;
+          } else if (!inside && runStart !== null) {
+            if (z - sampleStep - runStart > 0.5) {
+              target.push(x, py, runStart, x, py, z - sampleStep);
+            }
+            runStart = null;
+          }
+        }
+        if (runStart !== null) target.push(x, py, runStart, x, py, halfD);
+      }
+
+      for (let j = 0; j <= stepsZ; j++) {
+        const z = minZ + j * step;
+        if (Math.abs(z) > halfD) continue;
+        const target = j % subDivs === 0 ? majorPts : minorPts;
+        let runStart = null;
+        for (let x = -halfW - sampleStep; x <= halfW + sampleStep; x += sampleStep) {
+          const inside = isInsideGamepad2D(x, z, style, scale, ins);
+          if (inside && runStart === null) {
+            runStart = x;
+          } else if (!inside && runStart !== null) {
+            if (x - sampleStep - runStart > 0.5) {
+              target.push(runStart, py, z, x - sampleStep, py, z);
+            }
+            runStart = null;
+          }
+        }
+        if (runStart !== null) target.push(runStart, py, z, halfW, py, z);
+      }
+    }
+
+    // Outer & Inner Side-Wall Grids around the exact Gamepad perimeter (SNES / NES / PSX / N64)
+    if (includeSides && host.boxMode) {
+      const boxDepth = Math.max(thick + 6, host.depth);
+      const yTop = sideRange ? sideRange[1] : -thick;
+      const yBot = sideRange ? sideRange[0] : -boxDepth;
+      const usableH = Math.max(0.5, yTop - yBot);
+      const ySubSteps = subDivs * 2;
+      const yLevels = [];
+      for (let k = 0; k <= ySubSteps; k++) {
+        const y = yBot + (k / ySubSteps) * usableH;
+        const isMajor = k === 0 || k === ySubSteps || k === ySubSteps / 2;
+        yLevels.push({ y, isMajor });
+      }
+
+      // 2D Marching-Squares contour extractor for exact concave/convex gamepad perimeter segments
+      const extractContourSegments = (ins) => {
+        const cell = 5.0;
+        const nx = Math.ceil((width + cell * 4) / cell);
+        const nz = Math.ceil((depth + cell * 4) / cell);
+        const x0 = -(nx * cell) / 2;
+        const z0 = -(nz * cell) / 2;
+        const grid = new Uint8Array((nx + 1) * (nz + 1));
+        for (let iz = 0; iz <= nz; iz++) {
+          const pz = z0 + iz * cell;
+          for (let ix = 0; ix <= nx; ix++) {
+            const px = x0 + ix * cell;
+            grid[iz * (nx + 1) + ix] = isInsideGamepad2D(px, pz, style, scale, ins) ? 1 : 0;
+          }
+        }
+        const segs = [];
+        for (let iz = 0; iz < nz; iz++) {
+          const pz = z0 + iz * cell;
+          for (let ix = 0; ix < nx; ix++) {
+            const px = x0 + ix * cell;
+            const c0 = grid[iz * (nx + 1) + ix];
+            const c1 = grid[iz * (nx + 1) + ix + 1];
+            const c2 = grid[(iz + 1) * (nx + 1) + ix + 1];
+            const c3 = grid[(iz + 1) * (nx + 1) + ix];
+            const mask = c0 | (c1 << 1) | (c2 << 2) | (c3 << 3);
+            if (mask === 0 || mask === 15) continue;
+            const eTop = [px + cell * 0.5, pz];
+            const eRight = [px + cell, pz + cell * 0.5];
+            const eBot = [px + cell * 0.5, pz + cell];
+            const eLeft = [px, pz + cell * 0.5];
+            const table = {
+              1: [[eLeft, eTop]],
+              2: [[eTop, eRight]],
+              3: [[eLeft, eRight]],
+              4: [[eRight, eBot]],
+              5: [[eLeft, eTop], [eRight, eBot]],
+              6: [[eTop, eBot]],
+              7: [[eLeft, eBot]],
+              8: [[eBot, eLeft]],
+              9: [[eBot, eTop]],
+              10: [[eTop, eRight], [eBot, eLeft]],
+              11: [[eBot, eRight]],
+              12: [[eRight, eLeft]],
+              13: [[eRight, eTop]],
+              14: [[eTop, eLeft]],
+            };
+            const pairs = table[mask];
+            if (pairs) {
+              for (const [pA, pB] of pairs) segs.push([pA[0], pA[1], pB[0], pB[1]]);
+            }
+          }
+        }
+        return segs;
+      };
+
+      const wallSpecs = [
+        { ins: -eps }, // Outer perimeter wall
+        { ins: clampedWall + eps }, // Inner hollow perimeter wall
+      ];
+      for (const { ins } of wallSpecs) {
+        const segs = extractContourSegments(ins);
+        for (const [ax, az, bx, bz] of segs) {
+          for (const { y, isMajor } of yLevels) {
+            (isMajor ? majorPts : minorPts).push(ax, y, az, bx, y, bz);
+          }
+        }
+        // Vertical wall grid lines wherever perimeter crosses X or Z snap lines
+        const vertEvery = Math.max(1, Math.round(step / 5.0));
+        for (let idx = 0; idx < segs.length; idx += vertEvery) {
+          const [ax, az] = segs[idx];
+          const isMajor = idx % (vertEvery * subDivs) === 0;
+          (isMajor ? majorPts : minorPts).push(ax, yBot, az, ax, yTop, az);
+        }
+      }
+    }
   } else if (host.shape === 'cube') {
     const halfW = width / 2;
     const halfD = depth / 2;
@@ -2025,6 +2727,26 @@ export function createHostGridHelper(host, tokens, options = {}) {
         const yBot = sideRange ? sideRange[0] : -boxDepth;
         const yTop = sideRange ? sideRange[1] : -thick;
         drawVerticalAxisRuler(-radius - 1.4, 0, yBot, yTop);
+      }
+    } else if (host.shape === 'gamepad') {
+      const spanUX = Math.max(1, Math.floor(width / u));
+      const spanUZ = Math.max(1, Math.floor(depth / u));
+      const halfGridW = (spanUX * u) / 2;
+      const halfGridD = (spanUZ * u) / 2;
+      const axisZ = depth / 2 + 1.4;
+      const axisX = -(width / 2) - 1.4;
+      const countX = Math.round(spanUX * labelSubDivs);
+      const countZ = Math.round(spanUZ * labelSubDivs);
+      const rimY = includeSides && host.boxMode && sideRange ? sideRange[1] + 0.18 : topY;
+
+      drawHorizontalLRuler(halfGridW, halfGridD, axisX, axisZ, rimY, countX, countZ);
+
+      if (includeSides && host.boxMode) {
+        const thick = Math.max(1.5, host.thickness);
+        const boxDepth = Math.max(thick + 6, host.depth);
+        const yBot = sideRange ? sideRange[0] : -boxDepth;
+        const yTop = sideRange ? sideRange[1] : -thick;
+        drawVerticalAxisRuler(-(width / 2) - 1.4, depth / 2 + 0.15, yBot, yTop);
       }
     } else if (host.shape === 'sphere') {
       const { pct, flatY, isDomeOnly, domeFloorY, baseR } = getSphereCutSpec(host, radius);

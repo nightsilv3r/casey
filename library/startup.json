@@ -1,6 +1,6 @@
 {
   "host": {
-    "shapes": ["square", "circle", "cube", "sphere"],
+    "shapes": ["square", "circle", "cube", "sphere", "gamepad"],
     "cols": { "min": 3, "max": 6 },
     "rows": { "min": 2, "max": 4 },
     "diameterU": { "min": 4, "max": 5 },

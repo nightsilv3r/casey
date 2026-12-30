@@ -38,12 +38,20 @@ export const state = {
     lidClearance: 0.45, // Real-world mating clearance (mm per side) between Top Shell & Bottom Part
     connectorType: 'magnets', // 'magnets' | 'screws' | 'lip'
     magnetPreset: '6x3', // '3x2' | '4x2' | '5x2' | '6x2' | '6x3' | '8x3' | '10x3'
+    magnetEmbed: false, // Seal magnet pockets under a 0.4 mm (2-layer) print-over bridge skin
     screwPreset: 'm3', // 'm2' | 'm2_5' | 'm3' | 'm4'
     screwCounterbore: true, // Carve recessed outer screw-head pocket on Bottom Part
     screwHeadDia: 6.0,      // Custom outer screw-head bool diameter (mm)
     screwHeadDepth: 2.8,    // Custom outer screw-head bool depth (mm)
+    bossShiftX: 0,          // Symmetrical X spread offset (mm) for Host magnet/screw bosses
+    bossShiftY: 0,          // Z/Y shift offset (mm) for Host magnet/screw bosses
+    bossAngleDeg: 45,       // Radial angle (°) for Circle & Sphere magnet/screw bosses
+    bossInsetMm: 0,         // Extra radial inset (mm) for Circle & Sphere magnet/screw bosses
     sphereHeightPct: 50, // 30% (low dome) -> 50% (Half-Sphere) -> 75% (3/4) -> 100% (Full Sphere)
     sphereLipOn: 'bottom', // 'bottom' | 'top' (alignment lip on Bottom Part vs Upper Dome in Box Mode)
+    gamepadStyle: 'snes', // 'snes' | 'nes' | 'psx' | 'n64'
+    gamepadBottom: 'flat', // 'flat' | 'ergonomic'
+    gamepadScale: 100, // Percentage scale of original controller dimensions (100 = 1:1 original)
     gridfinityBase: false, // Attach official 42 mm Gridfinity stepped-chamfer base to Host underside
     gridfinityHoles: 'magnets', // 'magnets' | 'magnets_m3' | 'none'
     gridfinityPartial: true, // Include clipped partial cells along edges (e.g. 8 mm remainder of 50 mm)
@@ -147,6 +155,11 @@ export function getComponentFootprint(compId, cfg) {
   } else if (compId === 'potentiometer' && p.travelMm !== undefined) {
     fx = 1;
     fz = Math.max(2, Math.round((p.travelMm + 14) / state.tokens.unitMm));
+  } else if (compId === 'freeform_button') {
+    const bw = (p.btnWidth ?? 16) + 5.6;
+    const bd = (p.btnDepth ?? 16) + 5.6;
+    fx = Math.max(1, Math.round(bw / state.tokens.unitMm));
+    fz = Math.max(1, Math.round(bd / state.tokens.unitMm));
   }
 
   // Swap X/Z span when rotated by 90° or 270°

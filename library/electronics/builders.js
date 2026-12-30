@@ -163,7 +163,10 @@ export const MCU_PROFILES = {
  */
 export function buildMcuMount(cfg) {
   const board = MCU_PROFILES[cfg.variants.board ?? 'pro_micro'] ?? MCU_PROFILES.pico;
-  const standoffH = cfg.params.standoffHeight ?? 4.0;
+  const reverseBoard = Boolean(cfg.variants?.reverseBoard);
+  const rawStandoffH = cfg.params.standoffHeight ?? 4.0;
+  // When mounting upside-down (USB underneath PCB), guarantee enough standoff clearance for the USB housing!
+  const standoffH = reverseBoard ? Math.max(rawStandoffH, board.usbH + 0.4) : rawStandoffH;
   // Tiny 0.4 mm overlap into the 2.4 mm enclosure floor for watertight CSG fusion — never protrudes out the bottom!
   const floorOverlap = 0.4;
   const useScrewBosses = Boolean(board.mountHoles) && (cfg.variants?.mountingHoles ?? true);
@@ -207,10 +210,14 @@ export function buildMcuMount(cfg) {
     },
   ];
 
-  // Exact per-board USB port Z/Y/X position: sits on top of PCB (trayFloor 1.6 + standoffH + pcbT)
-  const usbX = board.usbOffsetX ?? 0;
+  // Exact per-board USB port Z/Y/X position:
+  // Normal: sits ON TOP of PCB (1.6 + standoffH + pcbT)
+  // Reverse Board: hangs UNDERNEATH PCB (1.6 + standoffH - usbH) & mirrors asymmetric usbOffsetX (e.g. Uno R3)!
+  const usbX = reverseBoard ? -(board.usbOffsetX ?? 0) : (board.usbOffsetX ?? 0);
   const usbHeightOffset = cfg.params.usbHeightOffset ?? 0;
-  const usbBottomY = 1.6 + standoffH + board.pcbT;
+  const usbBottomY = reverseBoard
+    ? 1.6 + standoffH - board.usbH
+    : 1.6 + standoffH + board.pcbT;
   const usbCenterY = usbBottomY + board.usbH / 2 + usbHeightOffset;
   parts.push({
     geometry: makeBox(board.usbW, board.usbH, 7.0, usbX, usbBottomY, board.l / 2 - 1.5),

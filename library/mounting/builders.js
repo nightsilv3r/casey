@@ -25,14 +25,19 @@ export function buildMagnetPocket(cfg) {
   const magR = (p ? p.d : (cfg.params.magnetDia ?? 6.0)) / 2;
   const rawH = p ? p.h : (cfg.params.magnetHeight ?? 3.0);
   const magH = rawH + 0.2; // +0.2mm FDM depth clearance
-  const pocketR = magR + 0.1; // +0.2mm FDM diameter clearance
   const flushBool = cfg.variants?.flushBool ?? true;
+  const embedPrintOver = Boolean(cfg.variants?.embedPrintOver);
+  // Open push-in: +0.2 mm dia (+0.10 mm R) press-fit; Embedded print-over: +0.5 mm dia (+0.25 mm R) safe drop-in fit!
+  const pocketR = magR + (embedPrintOver ? 0.25 : 0.1);
+  const skinT = embedPrintOver ? 0.4 : 0; // 0.4 mm (2-layer) solid print-over bridge skin when Embedded is ON
 
   if (flushBool) {
-    // Pure recessed Bool cutout carved downward from the host surface (Y = 0 -> -magH)
-    const cutGeo = makeCylinder(pocketR, pocketR, magH + 0.8, 32, 0, -magH, 0);
+    // Recessed Bool cutout (open at Y = 0 by default, or sealed under a 0.4 mm print-over skin when Embedded!)
+    const cutGeo = embedPrintOver
+      ? makeCylinder(pocketR, pocketR, magH, 32, 0, -magH - skinT, 0)
+      : makeCylinder(pocketR, pocketR, magH + 0.8, 32, 0, -magH, 0);
     // Preview-only visual magnet disc seated inside the cutout (clickable in editor, never exported)
-    const previewMagnet = makeCylinder(magR, magR, rawH, 32, 0, -magH + 0.1, 0);
+    const previewMagnet = makeCylinder(magR, magR, rawH, 32, 0, -magH - skinT + 0.1, 0);
     return [
       {
         geometry: previewMagnet,
@@ -53,6 +58,21 @@ export function buildMagnetPocket(cfg) {
   const skirtDepth = Math.max(0.5, cfg.skirtDepth ?? 3.0);
   const outerR = pocketR + wall;
   const base = makeCylinder(outerR, outerR, 1.2 + skirtDepth, 32, 0, -skirtDepth, 0);
+  if (embedPrintOver) {
+    // Solid raised boss with sealed internal magnet cavity under a 0.4 mm print-over roof
+    const fullBoss = makeCylinder(outerR, outerR, 1.2 + skirtDepth + magH + skinT, 32, 0, -skirtDepth, 0);
+    return [
+      {
+        geometry: fullBoss,
+        colorSlot: cfg.colorSlot,
+        role: 'core',
+      },
+      {
+        geometry: makeCylinder(pocketR, pocketR, magH, 28, 0, 1.2, 0),
+        isHostCutout: true,
+      },
+    ];
+  }
   const pocketWall = makeRing(outerR, pocketR, magH, 1.2);
 
   return [

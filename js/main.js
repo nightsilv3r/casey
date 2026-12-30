@@ -2,10 +2,12 @@ import { PreviewManager } from './preview-manager.js';
 import { SceneManager } from './scene-manager.js';
 import { UIManager } from './ui-manager.js';
 import { exportSeparateSTLsZip } from './exporter.js';
+import { generateExploreProjects } from './explore-generator.js';
 import { csgStats, initCSG, isManifoldActive } from './csg-engine.js';
 import {
   emit,
   genInstanceId,
+  getComponentDef,
   isHostComponentId,
   on,
   resetConfigForComponent,
@@ -201,14 +203,296 @@ async function init() {
     if (btn) btn.classList.toggle('active', state.measureMode);
   });
 
-  on('render-mode-changed', () => {
+  const studioHudEl = document.getElementById('studio-hud');
+  const exploreHudEl = document.getElementById('explore-hud');
+  const studioLogoOverlay = document.getElementById('studio-logo-overlay');
+  const studioLogoSvg = document.getElementById('studio-logo-svg');
+  const studioIsoBtn = document.getElementById('studio-iso');
+  const studioDriftBtn = document.getElementById('studio-drift');
+  const studioTableBtn = document.getElementById('studio-table');
+  const studioColorBtn = document.getElementById('studio-color');
+  const studioLogoBtn = document.getElementById('studio-logo');
+  const studioExitGalleryBtn = document.getElementById('studio-exit-gallery');
+  const setActiveStudioCamBtn = (activeId) => {
+    ['studio-cam-hero', 'studio-cam-top', 'studio-cam-low'].forEach((id) => {
+      document.getElementById(id)?.classList.toggle('active', id === activeId);
+    });
+  };
+
+  document.getElementById('studio-cam-hero')?.addEventListener('click', (e) => {
+    const isIso = scene.setStudioIso(!scene.studioIso);
+    e.currentTarget.classList.toggle('active', isIso);
+    document.getElementById('explore-cam-hero')?.classList.toggle('active', isIso);
+  });
+  document.getElementById('studio-cam-top')?.addEventListener('click', () => {
+    setActiveStudioCamBtn('studio-cam-top');
+    if (!scene.studioIso) scene.setStudioIso(true);
+    scene.setStudioCameraPreset('top');
+  });
+  document.getElementById('studio-cam-low')?.addEventListener('click', () => {
+    setActiveStudioCamBtn('studio-cam-low');
+    scene.setStudioCameraPreset('low');
+  });
+  studioIsoBtn?.addEventListener('click', () => {
+    const isIso = scene.setStudioIso(!scene.studioIso);
+    studioIsoBtn.classList.toggle('active', isIso);
+  });
+  studioDriftBtn?.addEventListener('click', () => {
+    const drift = scene.setStudioDrift(!scene.studioDrift);
+    studioDriftBtn.classList.toggle('active', drift);
+  });
+  studioTableBtn?.addEventListener('click', () => {
+    const tm = scene.cycleStudioTable();
+    studioTableBtn.innerHTML = `<span class="ms">texture</span> Table: ${tm.label}`;
+  });
+  studioColorBtn?.addEventListener('click', () => {
+    const cm = scene.cycleStudioColorMode();
+    studioColorBtn.innerHTML = `<span class="ms">palette</span> Color: ${cm.label}`;
+    studioColorBtn.classList.toggle('active', cm.id !== 'original');
+    if (cm.pairedTable && studioTableBtn) {
+      studioTableBtn.innerHTML = `<span class="ms">texture</span> Table: ${cm.pairedTable.label}`;
+    }
+  });
+  studioLogoBtn?.addEventListener('click', () => {
+    const shown = studioLogoOverlay?.classList.toggle('visible');
+    studioLogoBtn.classList.toggle('active', Boolean(shown));
+  });
+  document.getElementById('studio-png')?.addEventListener('click', () => {
+    const includeLogo = studioLogoOverlay?.classList.contains('visible') ? studioLogoSvg : null;
+    scene.captureStudioPNG(includeLogo);
+  });
+  studioExitGalleryBtn?.addEventListener('click', () => {
+    scene.exitStudioGallery();
+    studioExitGalleryBtn.classList.add('hidden');
+    scene.setStudioCameraPreset('hero');
+    ui.showToast('Returned to active project');
+  });
+
+  const setRenderModeUI = (mode, silent = false) => {
+    state.renderMode = mode;
+    const sel = document.getElementById('render-mode-selector');
+    if (sel) {
+      sel.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.render === mode);
+      });
+    }
+    emit('render-mode-changed', { silent });
+  };
+
+  const setActiveExploreCamBtn = (activeId) => {
+    ['explore-cam-hero', 'explore-cam-top', 'explore-cam-low'].forEach((id) => {
+      document.getElementById(id)?.classList.toggle('active', id === activeId);
+    });
+  };
+  const exploreIsoBtn = document.getElementById('explore-iso');
+  const exploreDriftBtn = document.getElementById('explore-drift');
+  const exploreTableBtn = document.getElementById('explore-table');
+  const exploreColorBtn = document.getElementById('explore-color');
+  const exploreLogoBtn = document.getElementById('explore-logo');
+
+  const syncExploreBarButtons = () => {
+    const tm = scene.STUDIO_TABLE_MODES[scene.studioTableIdx] || scene.STUDIO_TABLE_MODES[0];
+    const cm = scene.STUDIO_COLOR_MODES[scene.studioColorIdx] || scene.STUDIO_COLOR_MODES[0];
+    if (exploreTableBtn) exploreTableBtn.innerHTML = `<span class="ms">texture</span> Table: ${tm.label}`;
+    if (exploreColorBtn) {
+      exploreColorBtn.innerHTML = `<span class="ms">palette</span> Color: ${cm.label}`;
+      exploreColorBtn.classList.toggle('active', cm.id !== 'original');
+    }
+    document.getElementById('explore-cam-hero')?.classList.toggle('active', scene.studioIso);
+    document.getElementById('studio-cam-hero')?.classList.toggle('active', scene.studioIso);
+    exploreDriftBtn?.classList.toggle('active', scene.studioDrift);
+    exploreLogoBtn?.classList.toggle('active', Boolean(studioLogoOverlay?.classList.contains('visible')));
+  };
+
+  const exploreLoaderEl = document.getElementById('explore-loader');
+  const exploreLoaderStatus = document.getElementById('explore-loader-status');
+  const exploreLoaderFill = document.getElementById('explore-loader-fill');
+
+  let prevRenderModeBeforeExplore = 'simple';
+
+  const exitExploreFullscreen = ({ restoreCamera = true } = {}) => {
+    document.body.classList.remove('explore-fullscreen');
+    scene.exitStudioGallery({ restoreCamera });
+    exploreHudEl?.classList.add('hidden');
+    exploreLoaderEl?.classList.add('hidden');
+  };
+
+  const launchExploreGallery = async () => {
+    if (!document.body.classList.contains('explore-fullscreen')) {
+      prevRenderModeBeforeExplore = state.renderMode || 'simple';
+      // Capture the exact editor camera before Explore switches into Studio/Iso!
+      scene._savedEditorCamera = {
+        pos: scene.camera.position.clone(),
+        target: scene.controls.target.clone(),
+        wasIso: scene.studioIso,
+        orthoFrustum: scene._orthoFrustum || 210,
+        orthoZoom: scene.orthoCamera.zoom,
+      };
+    }
+    document.body.classList.add('explore-fullscreen');
+    // Hide EVERY editor object (active model, grids, XY/Z rulers, measurements, gizmos) so Explore is 100% clean
+    scene.hostGroup.visible = false;
+    scene.bottomPlateGroup.visible = false;
+    scene.instancesGroup.visible = false;
+    scene.gizmoGroup.visible = false;
+    scene.ghostGroup.visible = false;
+    scene.printBedGroup.visible = false;
+    scene.gridOverlayGroup.visible = false;
+    scene.rulerGuideGroup.visible = false;
+    scene.measureGroup.visible = false;
+    scene.measurePreviewGroup.visible = false;
+    scene.floorGrid.visible = false;
+
+    if (state.renderMode !== 'studio') {
+      setRenderModeUI('studio', true);
+    }
+    studioHudEl?.classList.add('hidden');
+    exploreHudEl?.classList.remove('hidden');
+    syncExploreBarButtons();
+
+    if (exploreLoaderEl) {
+      if (exploreLoaderStatus) exploreLoaderStatus.textContent = '0 / 100 possibilities';
+      if (exploreLoaderFill) exploreLoaderFill.style.width = '0%';
+      exploreLoaderEl.classList.remove('hidden');
+    }
+
+    await new Promise((r) => setTimeout(r, 30));
+    scene.resize();
+    const projects = generateExploreProjects(10, 10);
+    const built = await scene.enterStudioGalleryAsync(projects, {
+      mode: 'explore',
+      onProgress: (done, total) => {
+        if (exploreLoaderStatus) exploreLoaderStatus.textContent = `${done} / ${total} possibilities`;
+        if (exploreLoaderFill) exploreLoaderFill.style.width = `${Math.round((done / total) * 100)}%`;
+      },
+      onPickProject: (proj) => {
+        exitExploreFullscreen({ restoreCamera: false });
+        applyProjectSnapshot(proj);
+        setRenderModeUI('simple', true);
+        preview.updatePreview();
+        pushHistoryNow();
+        scene.resize();
+        scene.frameSceneTopDown();
+        ui.showToast(`Opened "${proj.name}" in Casey`);
+      },
+    });
+    exploreLoaderEl?.classList.add('hidden');
+    if (built > 0) {
+      syncExploreBarButtons();
+      setActiveExploreCamBtn('explore-cam-hero');
+    }
+  };
+
+  document.getElementById('btn-explore-designs')?.addEventListener('click', async () => {
+    if (state.instances.length > 0) {
+      const ok = await ui.confirmDialog(
+        'Explore Possibilities?',
+        `Opening Explore will leave your current design (${state.instances.length} placed elements) and any unsaved changes will be lost. Continue?`
+      );
+      if (!ok) return;
+    }
+    launchExploreGallery();
+  });
+  document.getElementById('explore-shuffle')?.addEventListener('click', () => {
+    launchExploreGallery();
+  });
+  document.getElementById('explore-cam-hero')?.addEventListener('click', (e) => {
+    const isIso = scene.setStudioIso(!scene.studioIso);
+    e.currentTarget.classList.toggle('active', isIso);
+    document.getElementById('studio-cam-hero')?.classList.toggle('active', isIso);
+  });
+  document.getElementById('explore-cam-top')?.addEventListener('click', () => {
+    setActiveExploreCamBtn('explore-cam-top');
+    if (!scene.studioIso) scene.setStudioIso(true);
+    scene.setStudioCameraPreset('top');
+  });
+  document.getElementById('explore-cam-low')?.addEventListener('click', () => {
+    setActiveExploreCamBtn('explore-cam-low');
+    scene.setStudioCameraPreset('low');
+  });
+  exploreIsoBtn?.addEventListener('click', () => {
+    const isIso = scene.setStudioIso(!scene.studioIso);
+    exploreIsoBtn.classList.toggle('active', isIso);
+    studioIsoBtn?.classList.toggle('active', isIso);
+  });
+  exploreDriftBtn?.addEventListener('click', () => {
+    const drift = scene.setStudioDrift(!scene.studioDrift);
+    exploreDriftBtn.classList.toggle('active', drift);
+    studioDriftBtn?.classList.toggle('active', drift);
+  });
+  exploreTableBtn?.addEventListener('click', () => {
+    const tm = scene.cycleStudioTable();
+    exploreTableBtn.innerHTML = `<span class="ms">texture</span> Table: ${tm.label}`;
+    if (studioTableBtn) studioTableBtn.innerHTML = `<span class="ms">texture</span> Table: ${tm.label}`;
+  });
+  exploreColorBtn?.addEventListener('click', () => {
+    const cm = scene.cycleStudioColorMode();
+    exploreColorBtn.innerHTML = `<span class="ms">palette</span> Color: ${cm.label}`;
+    exploreColorBtn.classList.toggle('active', cm.id !== 'original');
+    if (studioColorBtn) {
+      studioColorBtn.innerHTML = `<span class="ms">palette</span> Color: ${cm.label}`;
+      studioColorBtn.classList.toggle('active', cm.id !== 'original');
+    }
+    if (cm.pairedTable) {
+      if (exploreTableBtn) exploreTableBtn.innerHTML = `<span class="ms">texture</span> Table: ${cm.pairedTable.label}`;
+      if (studioTableBtn) studioTableBtn.innerHTML = `<span class="ms">texture</span> Table: ${cm.pairedTable.label}`;
+    }
+  });
+  exploreLogoBtn?.addEventListener('click', () => {
+    const shown = studioLogoOverlay?.classList.toggle('visible');
+    exploreLogoBtn.classList.toggle('active', Boolean(shown));
+    studioLogoBtn?.classList.toggle('active', Boolean(shown));
+  });
+  document.getElementById('explore-png')?.addEventListener('click', () => {
+    scene.captureStudioPNG(studioLogoSvg, { placement: 'top-left' });
+  });
+  const returnFromExplore = () => {
+    const restoreMode = prevRenderModeBeforeExplore || 'simple';
+    const saved = scene._savedEditorCamera ? { ...scene._savedEditorCamera } : null;
+    exitExploreFullscreen({ restoreCamera: true });
+    setRenderModeUI(restoreMode, true);
+    scene.resize();
+    if (saved) {
+      scene._studioCamAnim = null;
+      scene._cameraAnim = null;
+      scene._targetAnim = null;
+      scene.perspCamera.position.copy(saved.pos);
+      scene.camera.position.copy(saved.pos);
+      scene.controls.target.copy(saved.target);
+      scene.controls.update();
+    }
+  };
+
+  document.getElementById('explore-exit')?.addEventListener('click', returnFromExplore);
+  document.getElementById('explore-corner-logo')?.addEventListener('click', returnFromExplore);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.body.classList.contains('explore-fullscreen')) {
+      returnFromExplore();
+    }
+  });
+
+  on('render-mode-changed', ({ silent = false } = {}) => {
+    const isStudio = state.renderMode === 'studio';
     scene.syncRenderMode(false);
-    const labels = {
-      wireframe: 'Wireframe View · Mesh Topology & Internal Fit',
-      simple: 'Simple CAD View',
-      studio: 'Studio Render · Moody 3-Point Lighting & Satin Materials',
-    };
-    ui.showToast(labels[state.renderMode] || 'Simple CAD View');
+    const inExplore = isStudio && (scene.studioGalleryMode === 'explore' || document.body.classList.contains('explore-fullscreen'));
+    studioHudEl?.classList.toggle('hidden', !isStudio || inExplore);
+    exploreHudEl?.classList.toggle('hidden', !inExplore);
+    if (!isStudio) {
+      studioExitGalleryBtn?.classList.add('hidden');
+      studioLogoOverlay?.classList.remove('visible');
+      studioLogoBtn?.classList.remove('active');
+      studioIsoBtn?.classList.remove('active');
+      studioDriftBtn?.classList.remove('active');
+    }
+    if (!silent) {
+      const labels = {
+        wireframe: 'Wireframe View · Mesh Topology & Internal Fit',
+        simple: 'Simple CAD View',
+        studio: 'Studio Render · Architectural Lighting, Studio Table & Color Modes',
+      };
+      ui.showToast(labels[state.renderMode] || 'Simple CAD View');
+    }
   });
 
   on('caps-toggled', () => {
@@ -352,9 +636,17 @@ async function init() {
       lidClearance: 0.45,
       connectorType: 'magnets',
       magnetPreset: '6x3',
+      magnetEmbed: false,
       screwPreset: 'm3',
+      bossShiftX: 0,
+      bossShiftY: 0,
+      bossAngleDeg: 45,
+      bossInsetMm: 0,
       sphereHeightPct: 50,
       sphereLipOn: 'bottom',
+      gamepadStyle: 'snes',
+      gamepadBottom: 'flat',
+      gamepadScale: 100,
       gridfinityBase: false,
       gridfinityHoles: 'magnets',
       gridfinityPartial: true,
@@ -475,6 +767,10 @@ async function init() {
   document.getElementById('btn-load-project').addEventListener('click', () => {
     ui.openSavedProjectsModal(readSavedProjects(), {
       onLoad: (proj) => {
+        if (scene.studioGalleryActive) {
+          scene.exitStudioGallery();
+          studioExitGalleryBtn?.classList.add('hidden');
+        }
         applyProjectSnapshot(proj);
         ui.showToast(`Loaded "${proj.name}"`);
         // Auto-backfill crisp top-down Deckel thumbnail for older saved/imported projects!
@@ -514,6 +810,35 @@ async function init() {
         writeSavedProjects(next);
         ui.showToast(`Deleted saved project "${name}"`);
         return next;
+      },
+      onRenderAll: () => {
+        const all = readSavedProjects();
+        if (all.length === 0) {
+          ui.showToast('No saved projects to render');
+          return;
+        }
+        // Switch into Studio Render Mode if not already active
+        if (state.renderMode !== 'studio') {
+          state.renderMode = 'studio';
+          const sel = document.getElementById('render-mode-selector');
+          if (sel) {
+            sel.querySelectorAll('.seg-btn').forEach((b) => {
+              b.classList.toggle('active', b.dataset.render === 'studio');
+            });
+          }
+          emit('render-mode-changed');
+        }
+        ui.showToast(`Rendering ${all.length} saved ${all.length === 1 ? 'project' : 'projects'} on Studio table…`);
+        requestAnimationFrame(() => {
+          const built = scene.enterStudioGallery(all);
+          if (built > 0) {
+            studioExitGalleryBtn?.classList.remove('hidden');
+            setActiveStudioCamBtn('studio-cam-hero');
+            ui.showToast(`Studio Gallery · ${built} saved ${built === 1 ? 'project' : 'projects'} rendered`);
+          } else {
+            ui.showToast('Could not render saved projects');
+          }
+        });
       },
       onExportAll: () => {
         const all = readSavedProjects();
@@ -614,7 +939,44 @@ async function init() {
     }
   });
 
-  // 5. Keyboard Shortcuts (Undo / Redo / Escape / Delete / Arrow Nudge)
+  // 5. Keyboard Shortcuts (Undo / Redo / Copy / Paste / Duplicate / Tools / Pan)
+  let clipboardInstance = null;
+  let clipboardPasteCount = 0;
+
+  const pasteCopiedInstance = (src, offsetMult = 1) => {
+    if (!src) return;
+    const step = state.tokens.unitMm;
+    const n = src.normal || [0, 1, 0];
+    const isSideWall = Math.abs(n[1]) < 0.5;
+    let dx = 0;
+    let dz = 0;
+    if (isSideWall) {
+      // Shift horizontally along the wall tangent
+      const tx = -n[2];
+      const tz = n[0];
+      const tLen = Math.hypot(tx, tz) || 1;
+      dx = (tx / tLen) * step * offsetMult;
+      dz = (tz / tLen) * step * offsetMult;
+    } else {
+      dx = step * offsetMult;
+    }
+    const copy = {
+      id: genInstanceId(),
+      componentId: src.componentId,
+      target: src.target || 'host',
+      position: [src.position[0] + dx, src.position[1], src.position[2] + dz],
+      normal: [...n],
+      config: structuredClone(src.config),
+    };
+    state.instances.push(copy);
+    state.selectedInstanceId = copy.id;
+    state.activeComponentId = copy.componentId;
+    emit('scene-changed', { rebuildHost: true });
+    emit('selection-changed', copy.id);
+    const def = getComponentDef(copy.componentId);
+    ui.showToast(`Pasted ${def ? def.name : copy.componentId}`);
+  };
+
   window.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey) {
@@ -627,6 +989,33 @@ async function init() {
       if (k === 'y' || (k === 'z' && e.shiftKey)) {
         e.preventDefault();
         performRedo();
+        return;
+      }
+      if (k === 'c' && state.selectedInstanceId) {
+        const inst = state.instances.find((i) => i.id === state.selectedInstanceId);
+        if (inst) {
+          e.preventDefault();
+          clipboardInstance = structuredClone(inst);
+          clipboardPasteCount = 0;
+          const def = getComponentDef(inst.componentId);
+          ui.showToast(`Copied ${def ? def.name : inst.componentId} (⌘/Ctrl+V to paste)`);
+        }
+        return;
+      }
+      if (k === 'v' && clipboardInstance) {
+        e.preventDefault();
+        clipboardPasteCount += 1;
+        pasteCopiedInstance(clipboardInstance, clipboardPasteCount);
+        return;
+      }
+      if (k === 'd' && state.selectedInstanceId) {
+        const inst = state.instances.find((i) => i.id === state.selectedInstanceId);
+        if (inst) {
+          e.preventDefault();
+          clipboardInstance = structuredClone(inst);
+          clipboardPasteCount = 1;
+          pasteCopiedInstance(inst, 1);
+        }
         return;
       }
     }
@@ -646,6 +1035,11 @@ async function init() {
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedInstanceId) {
       ui.deleteSelected();
+      return;
+    }
+
+    if (document.body.classList.contains('explore-fullscreen')) {
+      // Block all editor shortcuts (1/2/3 render mode, E grid, R ruler, Q measure, Del, WASD) while in Explore
       return;
     }
 
@@ -743,11 +1137,37 @@ async function init() {
     await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
   }
 
-  // Generate a fresh randomized, coherent hardware pad on load from library/startup.json
-  generateRandomPad(ui, true);
+  // Check if opened from rendering.html Studio Showcase by clicking a device
+  let openedFromSeed = false;
+  try {
+    const rawSeed = localStorage.getItem('casey_open_seed_v1');
+    if (rawSeed) {
+      localStorage.removeItem('casey_open_seed_v1');
+      const seed = JSON.parse(rawSeed);
+      if (seed && seed.host) {
+        openedFromSeed = applyProjectSnapshot(seed);
+        if (openedFromSeed) {
+          ui.showToast(`Opened "${seed.name || 'Studio Design'}" as starting point`);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load Studio seed:', err);
+  }
+  if (!openedFromSeed) {
+    // Generate a fresh randomized, coherent hardware pad on load from library/startup.json
+    generateRandomPad(ui, true);
+  }
   preview.updatePreview();
   pushHistoryNow();
   scene.frameSceneTopDown();
+
+  // Direct entry point: /explore (redirects to ?explore=1) or #explore opens Explore Possibilities immediately!
+  const urlParams = new URLSearchParams(window.location.search);
+  const startInExplore = urlParams.has('explore') || window.location.hash === '#explore';
+  if (startInExplore) {
+    launchExploreGallery();
+  }
 
   // Welcome / Release Notes popup powered directly by README.md
   const WELCOME_SEEN_KEY = 'casey_welcome_seen_version';
@@ -786,7 +1206,7 @@ async function init() {
   if (openWelcomeBtn) {
     openWelcomeBtn.addEventListener('click', () => openWelcome(true));
   }
-  openWelcome(false);
+  if (!startInExplore) openWelcome(false);
   ui.setStatus(
     isManifoldActive()
       ? `CSG Kernel: Manifold-3D WASM ✓ (${csgStats.manifoldOps} ops, ${csgStats.fallbackOps} fallbacks)`
@@ -861,30 +1281,73 @@ function generateRandomPad(ui, silent = false) {
   ui.renderFilamentBar();
   ui.renderColorSlotPicker();
 
-  const shapes = ['square', 'circle', 'cube'];
+  const shapes = ['square', 'circle', 'sphere', 'cube', 'gamepad'];
   const pool = !silent && shapes.length > 1 ? shapes.filter((s) => s !== state.host.shape) : shapes;
   const shape = pick(pool);
 
-  // Truly random Host parameters within sensible 3D-printable hardware bounds
-  const cols = shape === 'cube' ? randInt(3, 4) : randInt(3, 6);
-  const rows = shape === 'cube' ? randInt(3, 4) : randInt(2, 4);
+  // Truly random Host parameters within sensible 3D-printable hardware bounds (including slim strips, tall remotes & chunky decks!)
+  const sqProfile = shape === 'square' ? pick(['standard', 'standard', 'strip', 'tall', 'chunky']) : 'standard';
+  const cols =
+    shape === 'cube'
+      ? randInt(3, 4)
+      : sqProfile === 'strip'
+      ? pick([5, 6])
+      : sqProfile === 'tall'
+      ? 2
+      : randInt(3, 6);
+  const rows =
+    shape === 'cube'
+      ? randInt(3, 4)
+      : sqProfile === 'strip'
+      ? 1
+      : sqProfile === 'tall'
+      ? pick([4, 5])
+      : randInt(2, 4);
   const heightU = randInt(2, 4);
   const diameterU = randInt(4, 6);
+  const gpStyle = pick(['snes', 'nes', 'psx']);
+  const gpBottom = pick(['flat', 'ergonomic']);
+  const sphereCut = shape === 'sphere' ? pick(['saucer', 'half', 'half', 'orb', 'full']) : 'half';
+  const spherePct =
+    sphereCut === 'saucer'
+      ? pick([32, 35, 38])
+      : sphereCut === 'half'
+      ? 50
+      : sphereCut === 'orb'
+      ? pick([74, 78, 82])
+      : pick([94, 98, 100]);
 
   state.host.shape = shape;
   state.host.cols = cols;
   state.host.rows = rows;
   state.host.heightU = heightU;
   state.host.diameterU = diameterU;
-  state.host.sphereHeightPct = shape === 'sphere' ? pick([40, 50, 50, 60, 70]) : 50;
+  state.host.sphereHeightPct = spherePct;
+  state.host.gamepadStyle = gpStyle;
+  state.host.gamepadBottom = gpBottom;
+  state.host.gamepadScale = 100;
   state.host.thickness = pick([3.5, 4.0, 4.5]);
   state.host.boxMode = true;
-  state.host.depth = randInt(16, 24);
+  state.host.depth =
+    shape === 'gamepad'
+      ? gpStyle === 'psx' || gpStyle === 'n64'
+        ? 22
+        : 18
+      : sqProfile === 'chunky'
+      ? randInt(26, 32)
+      : randInt(15, 24);
   state.host.wall = pick([2.2, 2.4, 2.8]);
-  state.host.cornerRadius = randStep(1.5, 6.0, 0.5);
+  state.host.cornerRadius =
+    sqProfile === 'strip' || Math.random() < 0.25 ? randStep(7.0, 12.0, 1.0) : randStep(1.5, 6.0, 0.5);
   state.host.connectorType = pick(['magnets', 'magnets', 'screws']);
   state.host.magnetPreset = pick(['5x2', '6x2', '6x3']);
+  state.host.magnetEmbed = false;
   state.host.screwPreset = pick(['m2_5', 'm3']);
+  state.host.bossShiftX = 0;
+  state.host.bossShiftY = 0;
+  state.host.bossAngleDeg = 45;
+  state.host.bossInsetMm = 0;
+  state.host.gridfinityBase = shape === 'square' && Math.random() < 0.25;
   state.host.showTopShell = true;
   state.host.showBottomPlate = true;
   state.host.wallsOn = 'bottom';
@@ -981,7 +1444,7 @@ function generateRandomPad(ui, silent = false) {
         }),
       };
     }
-    if (roll < 0.78) {
+    if (roll < 0.72) {
       const btnSz = pick(['tac_6x6', 'tac_12x12', 'panel_12', 'panel_16']);
       return {
         id: genInstanceId(),
@@ -997,7 +1460,38 @@ function generateRandomPad(ui, silent = false) {
         }),
       };
     }
-    if (roll < 0.88) {
+    if (roll < 0.82) {
+      const ffShape = pick(['star', 'heart', 'pill', 'hexagon', 'octagon', 'diamond', 'triangle', 'plus']);
+      const isWide = ffShape === 'pill';
+      return {
+        id: genInstanceId(),
+        componentId: 'freeform_button',
+        target: 'host',
+        position: pos,
+        normal,
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: isAccent ? 3 : 2,
+          variants: {
+            btnShape: ffShape,
+            headerFit: 'press_fit',
+            switchHeight: '5.0',
+            previewOnlyCap: false,
+            capIconKind: Math.random() < 0.5 ? 'material' : 'none',
+            capIconValue: pick(['bolt', 'favorite', 'star', 'play_arrow', 'power_settings_new', 'music_note']),
+            capIconStyle: padIconStyle,
+            capIconColorSlot: isAccent ? 1 : 4,
+          },
+          params: {
+            btnWidth: isWide ? 14 : 12,
+            btnDepth: isWide ? 8 : 12,
+            capHeight: 3.0,
+            cornerRadius: 2.0,
+          },
+        }),
+      };
+    }
+    if (roll < 0.90) {
       return {
         id: genInstanceId(),
         componentId: 'led_bezel',
@@ -1358,12 +1852,437 @@ function generateRandomPad(ui, silent = false) {
         params: { standoffHeight: 3.0 },
       }),
     });
+  } else if (shape === 'gamepad') {
+    const styleNames = { snes: 'SNES', nes: 'NES', psx: 'PSX', n64: 'N64' };
+    designLabel = `${styleNames[gpStyle] || 'SNES'} ${gpBottom === 'ergonomic' ? 'Ergonomic' : 'Retro'} Gamepad`;
+    const floorY = gpBottom === 'ergonomic' ? 3.2 : 2.4;
+    const tubH = Math.max(8.4, state.host.depth - state.host.thickness);
+    const wallMidY = (floorY + tubH) / 2;
+    const dpadVariant = pick(['cross', 'disc']);
+    const ffFunShape = pick(['star', 'heart', 'hexagon', 'diamond', 'circle', 'triangle']);
+
+    if (gpStyle === 'snes') {
+      // Classic SNES: D-Pad left, 4-Button ABXY right, Start/Select pills center, Curved L/R Shoulder Triggers!
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'gamepad_dpad',
+        target: 'host',
+        position: [-41, 0, 0],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 4,
+          variants: { dpadStyle: dpadVariant, headerFit: 'press_fit', switchHeight: '5.0', armMarkings: 'arrows' },
+          params: { dpadSize: 24, armWidth: 8, capHeight: 3.5 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'gamepad_dpad',
+        target: 'host',
+        position: [41, 0, 0],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: {
+            dpadStyle: 'buttons_4',
+            headerFit: 'press_fit',
+            switchHeight: '5.0',
+            armMarkings: 'icons',
+            armIcons: {
+              up: { kind: 'text', value: 'X', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+              right: { kind: 'text', value: 'A', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+              down: { kind: 'text', value: 'B', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+              left: { kind: 'text', value: 'Y', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+            },
+          },
+          params: { dpadSize: 24, armWidth: 8, capHeight: 3.5 },
+        }),
+      });
+      // Center Start & Select pills (or OLED + Star button!)
+      if (Math.random() < 0.5) {
+        instances.push({
+          id: genInstanceId(),
+          componentId: 'freeform_button',
+          target: 'host',
+          position: [-8, 0, 4],
+          normal: [0, 1, 0],
+          config: baseCfg({
+            rotation: -25,
+            colorSlot: 1,
+            capColorSlot: 4,
+            variants: { btnShape: 'pill', headerFit: 'press_fit', switchHeight: '5.0' },
+            params: { btnWidth: 11, btnDepth: 6.5, capHeight: 2.5 },
+          }),
+        });
+        instances.push({
+          id: genInstanceId(),
+          componentId: 'freeform_button',
+          target: 'host',
+          position: [8, 0, 4],
+          normal: [0, 1, 0],
+          config: baseCfg({
+            rotation: -25,
+            colorSlot: 1,
+            capColorSlot: 3,
+            variants: { btnShape: 'pill', headerFit: 'press_fit', switchHeight: '5.0' },
+            params: { btnWidth: 11, btnDepth: 6.5, capHeight: 2.5 },
+          }),
+        });
+      } else {
+        instances.push({
+          id: genInstanceId(),
+          componentId: 'oled_096',
+          target: 'host',
+          position: [0, 0, -4],
+          normal: [0, 1, 0],
+          config: baseCfg({
+            colorSlot: 1,
+            variants: { showScreen: true },
+            params: { bezelHeight: 0 },
+          }),
+        });
+      }
+      // Left & Right Curved Shoulder Triggers on the SNES R=31 mm shoulder arcs!
+      for (const side of [-1, 1]) {
+        const theta = side < 0 ? (-112.5 * Math.PI) / 180 : (-67.5 * Math.PI) / 180;
+        const sx = side * 41 + Math.cos(theta) * 31;
+        const sz = Math.sin(theta) * 31;
+        instances.push({
+          id: genInstanceId(),
+          componentId: 'shoulder_trigger',
+          target: 'bottom',
+          position: [sx, wallMidY, sz],
+          normal: [Math.cos(theta), 0, Math.sin(theta)],
+          config: baseCfg({
+            colorSlot: 1,
+            capColorSlot: 2,
+            variants: { triggerCount: '1', triggerStyle: 'curved', switchHeight: '5.0', previewOnlyCap: false },
+            params: { triggerWidth: 22, triggerHeight: 6.0, protrusion: 2.4, curveRadius: 31 },
+          }),
+        });
+      }
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'usb_port',
+        target: 'bottom',
+        position: [0, wallMidY, -26],
+        normal: [0, 0, -1],
+        config: baseCfg({
+          colorSlot: 3,
+          skirtDepth: 2.4,
+          variants: { standard: 'usb_c', cableBootClearance: true },
+          params: { borderWidth: 1.8, bezelHeight: 0, cutDepth: 12 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'mcu_mount',
+        target: 'bottom',
+        position: [0, floorY, -12],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          rotation: 180,
+          colorSlot: 4,
+          skirtDepth: 1.5,
+          variants: { board: 'xiao', alignWithWall: true, autoUsbCutout: false },
+          params: { standoffHeight: 2.5 },
+        }),
+      });
+    } else if (gpStyle === 'nes') {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'gamepad_dpad',
+        target: 'host',
+        position: [-36, 0, 2],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 4,
+          variants: { dpadStyle: 'cross', headerFit: 'press_fit', switchHeight: '5.0', armMarkings: 'arrows' },
+          params: { dpadSize: 23, armWidth: 7.5, capHeight: 3.5 },
+        }),
+      });
+      for (const [bx, lbl] of [[25, 'B'], [43, 'A']]) {
+        instances.push({
+          id: genInstanceId(),
+          componentId: 'freeform_button',
+          target: 'host',
+          position: [bx, 0, 4],
+          normal: [0, 1, 0],
+          config: baseCfg({
+            colorSlot: 1,
+            capColorSlot: 3,
+            variants: {
+              btnShape: pick(['circle', ffFunShape]),
+              headerFit: 'press_fit',
+              switchHeight: '5.0',
+              capIconKind: 'text',
+              capIconValue: lbl,
+              capIconStyle: 'etch',
+            },
+            params: { btnWidth: 12, btnDepth: 12, capHeight: 3.2 },
+          }),
+        });
+      }
+      for (const sx of [-7, 7]) {
+        instances.push({
+          id: genInstanceId(),
+          componentId: 'freeform_button',
+          target: 'host',
+          position: [sx, 0, 10],
+          normal: [0, 1, 0],
+          config: baseCfg({
+            colorSlot: 1,
+            capColorSlot: 4,
+            variants: { btnShape: 'pill', headerFit: 'press_fit', switchHeight: '5.0' },
+            params: { btnWidth: 10, btnDepth: 6, capHeight: 2.4 },
+          }),
+        });
+      }
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'usb_port',
+        target: 'bottom',
+        position: [0, wallMidY, -26.5],
+        normal: [0, 0, -1],
+        config: baseCfg({
+          colorSlot: 3,
+          skirtDepth: 2.4,
+          variants: { standard: 'usb_c', cableBootClearance: true },
+          params: { borderWidth: 1.8, bezelHeight: 0, cutDepth: 12 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'mcu_mount',
+        target: 'bottom',
+        position: [0, floorY, -13],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          rotation: 180,
+          colorSlot: 4,
+          skirtDepth: 1.5,
+          variants: { board: 'xiao', alignWithWall: true, autoUsbCutout: false },
+          params: { standoffHeight: 2.5 },
+        }),
+      });
+    } else if (gpStyle === 'psx') {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'gamepad_dpad',
+        target: 'host',
+        position: [-44, 0, -16],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 4,
+          variants: { dpadStyle: dpadVariant, headerFit: 'press_fit', switchHeight: '5.0', armMarkings: 'arrows' },
+          params: { dpadSize: 24, armWidth: 8, capHeight: 3.5 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'gamepad_dpad',
+        target: 'host',
+        position: [44, 0, -16],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: {
+            dpadStyle: 'buttons_4',
+            headerFit: 'press_fit',
+            switchHeight: '5.0',
+            armMarkings: 'icons',
+            armIcons: {
+              up: { kind: 'material', value: 'change_history', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+              right: { kind: 'material', value: 'radio_button_unchecked', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+              down: { kind: 'material', value: 'close', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+              left: { kind: 'material', value: 'check_box_outline_blank', style: 'etch', colorSlot: 1, font: 'Roboto Flex' },
+            },
+          },
+          params: { dpadSize: 24, armWidth: 8, capHeight: 3.5 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'freeform_button',
+        target: 'host',
+        position: [0, 0, -16],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 2,
+          variants: {
+            btnShape: ffFunShape,
+            headerFit: 'press_fit',
+            switchHeight: '5.0',
+            capIconKind: 'material',
+            capIconValue: 'home',
+            capIconStyle: 'etch',
+          },
+          params: { btnWidth: 14, btnDepth: 14, capHeight: 3.0 },
+        }),
+      });
+      // Dual L1+L2 & R1+R2 Shoulder Triggers on the PSX top shoulders!
+      for (const sx of [-44, 44]) {
+        instances.push({
+          id: genInstanceId(),
+          componentId: 'shoulder_trigger',
+          target: 'bottom',
+          position: [sx, wallMidY, -44],
+          normal: [0, 0, -1],
+          config: baseCfg({
+            colorSlot: 1,
+            capColorSlot: 2,
+            variants: { triggerCount: '2', triggerStyle: 'curved', switchHeight: '5.0', previewOnlyCap: false },
+            params: { triggerWidth: 22, triggerHeight: 5.5, triggerSpacing: 1.6, protrusion: 2.4, curveRadius: 28 },
+          }),
+        });
+      }
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'usb_port',
+        target: 'bottom',
+        position: [0, wallMidY, -37],
+        normal: [0, 0, -1],
+        config: baseCfg({
+          colorSlot: 3,
+          skirtDepth: 2.4,
+          variants: { standard: 'usb_c', cableBootClearance: true },
+          params: { borderWidth: 1.8, bezelHeight: 0, cutDepth: 12 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'mcu_mount',
+        target: 'bottom',
+        position: [0, floorY, -23],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          rotation: 180,
+          colorSlot: 4,
+          skirtDepth: 1.5,
+          variants: { board: 'xiao', alignWithWall: true, autoUsbCutout: false },
+          params: { standoffHeight: 2.5 },
+        }),
+      });
+    } else {
+      // N64 Trident Controller!
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'gamepad_dpad',
+        target: 'host',
+        position: [-52, 0, -36],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 4,
+          variants: { dpadStyle: 'cross', headerFit: 'press_fit', switchHeight: '5.0', armMarkings: 'arrows' },
+          params: { dpadSize: 24, armWidth: 8, capHeight: 3.5 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'gamepad_dpad',
+        target: 'host',
+        position: [52, 0, -36],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: {
+            dpadStyle: 'buttons_4',
+            headerFit: 'press_fit',
+            switchHeight: '5.0',
+            armMarkings: 'icons',
+            armIcons: {
+              up: { kind: 'text', value: 'X', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+              right: { kind: 'text', value: 'A', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+              down: { kind: 'text', value: 'B', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+              left: { kind: 'text', value: 'Y', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+            },
+          },
+          params: { dpadSize: 24, armWidth: 8, capHeight: 3.5 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'freeform_button',
+        target: 'host',
+        position: [0, 0, -40],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: {
+            btnShape: ffFunShape,
+            headerFit: 'press_fit',
+            switchHeight: '5.0',
+            capIconKind: 'material',
+            capIconValue: 'star',
+            capIconStyle: 'etch',
+          },
+          params: { btnWidth: 16, btnDepth: 16, capHeight: 3.2 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'rotary_encoder',
+        target: 'host',
+        position: [0, 0, 10],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 2,
+          variants: { knob: knobStyle, shaftType: 'd_shaft', previewOnlyKnob: false },
+          params: { knobDiameter: 18, knobHeight: 13 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'usb_port',
+        target: 'bottom',
+        position: [0, wallMidY, -74],
+        normal: [0, 0, -1],
+        config: baseCfg({
+          colorSlot: 3,
+          skirtDepth: 2.4,
+          variants: { standard: 'usb_c', cableBootClearance: true },
+          params: { borderWidth: 1.8, bezelHeight: 0, cutDepth: 12 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'mcu_mount',
+        target: 'bottom',
+        position: [0, floorY, -56],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          rotation: 180,
+          colorSlot: 4,
+          skirtDepth: 1.5,
+          variants: { board: 'xiao', alignWithWall: true, autoUsbCutout: false },
+          params: { standoffHeight: 2.5 },
+        }),
+      });
+    }
   } else if (shape === 'sphere') {
-    designLabel = `Ø${diameterU}U Sphere Pod`;
+    const cutLabel =
+      sphereCut === 'saucer'
+        ? 'Saucer Dome'
+        : sphereCut === 'orb'
+        ? '3/4 Orb'
+        : sphereCut === 'full'
+        ? 'Full Sphere'
+        : 'Half Dome';
+    designLabel = `Ø${diameterU}U ${cutLabel}`;
     const totalDia = diameterU * u + Math.max(0, diameterU - 1) * gap + state.tokens.marginMm * 2;
     const radius = totalDia / 2;
 
-    const crownChoice = pick(['round_tft', 'big_knob', 'arcade', 'led']);
+    const crownChoice = pick(['round_tft', 'big_knob', 'arcade', 'dpad', 'buttons_4', 'camera', 'freeform']);
     if (crownChoice === 'round_tft') {
       instances.push({
         id: genInstanceId(),
@@ -1391,18 +2310,74 @@ function generateRandomPad(ui, silent = false) {
           params: { capHeight: 5.5 },
         }),
       });
-    } else if (crownChoice === 'led') {
+    } else if (crownChoice === 'dpad') {
       instances.push({
         id: genInstanceId(),
-        componentId: 'led_bezel',
+        componentId: 'gamepad_dpad',
+        target: 'host',
+        position: [0, radius, 0],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 2,
+          variants: { dpadStyle: pick(['cross', 'disc']), armMarkings: 'arrows' },
+          params: { dpadSize: 22, armWidth: 7.5, capHeight: 3.5 },
+        }),
+      });
+    } else if (crownChoice === 'buttons_4') {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'gamepad_dpad',
+        target: 'host',
+        position: [0, radius, 0],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 2,
+          variants: {
+            dpadStyle: 'buttons_4',
+            armMarkings: 'icons',
+            armIcons: {
+              up: { kind: 'text', value: 'X', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+              right: { kind: 'text', value: 'A', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+              down: { kind: 'text', value: 'B', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+              left: { kind: 'text', value: 'Y', style: 'etch', colorSlot: 1, font: 'Space Grotesk' },
+            },
+          },
+          params: { dpadSize: 22, armWidth: 7.5, capHeight: 3.5 },
+        }),
+      });
+    } else if (crownChoice === 'camera') {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'camera_module',
+        target: 'host',
+        position: [0, radius, 0],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 4,
+          variants: { lensRing: true },
+          params: { bezelHeight: 2.0 },
+        }),
+      });
+    } else if (crownChoice === 'freeform') {
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'freeform_button',
         target: 'host',
         position: [0, radius, 0],
         normal: [0, 1, 0],
         config: baseCfg({
           colorSlot: 1,
           capColorSlot: 3,
-          variants: { diffuser: 'dome' },
-          params: { ledDia: 5.2 },
+          variants: {
+            btnShape: pick(['star', 'heart', 'hexagon', 'diamond']),
+            capIconKind: 'material',
+            capIconValue: pick(knobIcons),
+            capIconStyle: padIconStyle,
+          },
+          params: { btnWidth: 18, btnDepth: 18, capHeight: 3.5 },
         }),
       });
     } else {
@@ -1429,14 +2404,47 @@ function generateRandomPad(ui, silent = false) {
       });
     }
 
-    const ringCount = pick([4, 5, 6]);
-    const phi = 0.62 + Math.random() * 0.14;
+    const ringCount = sphereCut === 'saucer' ? pick([4, 6]) : pick([5, 6, 8]);
+    // Keep ring safely above the horizontal cut line for shallow saucers!
+    const phi = sphereCut === 'saucer' ? 0.46 + Math.random() * 0.06 : 0.68 + Math.random() * 0.1;
     for (let i = 0; i < ringCount; i++) {
       const theta = (i / ringCount) * Math.PI * 2;
       const nx = Math.sin(phi) * Math.cos(theta);
       const ny = Math.cos(phi);
       const nz = Math.sin(phi) * Math.sin(theta);
       instances.push(makeRandom1x1([nx * radius, ny * radius, nz * radius], [nx, ny, nz], i === 0));
+    }
+
+    // For 3/4 Orbs & Full Spheres, wrap elements onto the BOTTOM hemisphere (phi > π/2, target: 'bottom') too!
+    if (sphereCut === 'orb' || sphereCut === 'full') {
+      const botCount = sphereCut === 'full' ? pick([6, 8]) : pick([4, 6]);
+      const phiBot = sphereCut === 'full' ? pick([1.92, 2.08]) : 1.78;
+      const addBotDpad = sphereCut === 'full' && Math.random() < 0.45;
+      for (let i = 0; i < botCount; i++) {
+        const theta = ((i + 0.5) / botCount) * Math.PI * 2;
+        const nx = Math.sin(phiBot) * Math.cos(theta);
+        const ny = Math.cos(phiBot);
+        const nz = Math.sin(phiBot) * Math.sin(theta);
+        if (addBotDpad && i === 0) {
+          instances.push({
+            id: genInstanceId(),
+            componentId: 'gamepad_dpad',
+            target: 'bottom',
+            position: [nx * radius, ny * radius, nz * radius],
+            normal: [nx, ny, nz],
+            config: baseCfg({
+              colorSlot: 1,
+              capColorSlot: 2,
+              variants: { dpadStyle: pick(['cross', 'buttons_4']), armMarkings: 'arrows' },
+              params: { dpadSize: 20, armWidth: 7.0, capHeight: 3.2 },
+            }),
+          });
+        } else {
+          const el = makeRandom1x1([nx * radius, ny * radius, nz * radius], [nx, ny, nz], false);
+          el.target = 'bottom';
+          instances.push(el);
+        }
+      }
     }
 
     instances.push({

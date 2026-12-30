@@ -124,9 +124,9 @@ export class PreviewManager {
           const wallsOnBottom = (previewHost.wallsOn || 'bottom') === 'bottom' && previewHost.shape !== 'sphere';
           let assembledY = -boxDepth;
 
-          if (previewHost.shape === 'square' || previewHost.shape === 'circle') {
+          if (previewHost.shape === 'square' || previewHost.shape === 'circle' || previewHost.shape === 'gamepad') {
             if (wallsOnBottom) {
-              const tubH = Math.max(7.4, previewHost.depth - thick);
+              const tubH = Math.max(previewHost.shape === 'gamepad' ? 8.4 : 7.4, previewHost.depth - thick);
               assembledY = -(thick + tubH);
             } else {
               assembledY = -boxDepth;

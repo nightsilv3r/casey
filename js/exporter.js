@@ -259,6 +259,16 @@ function generatePartsReferenceMarkdown(zipFilename, items, stateInstances) {
       }
     } else if (id === 'potentiometer') {
       addBom('Inputs', `Linear Slide Potentiometer (${p.travelMm ?? 45} mm travel)`, 'Standard fader / slide pot', 1);
+    } else if (id === 'shoulder_trigger') {
+      const swH = v.switchHeight ?? '5.0';
+      const cnt = Number(v.triggerCount ?? 1) === 2 ? 2 : 1;
+      addBom('Inputs', `6×6×${swH} mm Tactile Push Button`, cnt === 2 ? 'Dual Shoulder Trigger (L1+L2)' : 'Shoulder Trigger (L1/R1)', cnt);
+    } else if (id === 'freeform_button') {
+      const swH = v.switchHeight ?? '5.0';
+      addBom('Inputs', `6×6×${swH} mm Tactile Push Button`, `Freeform Button (${v.btnShape ?? 'star'})`, 1);
+      if (v.headerFit === 'screws') {
+        addBom('Fasteners', 'M2 Screw (Freeform Button Bezel)', '2 per screw-mount bezel', 2);
+      }
     } else if (id === 'oled_096') {
       addBom('Output', '0.96" I2C OLED Display (SSD1306)', '128×64 px, 4-pin I2C', 1);
       addBom('Fasteners', 'M2 Screw (0.96" OLED)', '4 corner mounting holes', 4);
@@ -305,12 +315,20 @@ function generatePartsReferenceMarkdown(zipFilename, items, stateInstances) {
     }
   }
 
-  const shapeLabels = { square: 'Square Box', circle: 'Circle Box', cube: 'Cube Host', sphere: 'Sphere Dome' };
+  const shapeLabels = {
+    square: 'Square Box',
+    circle: 'Circle Box',
+    cube: 'Cube Host',
+    sphere: 'Sphere Dome',
+    gamepad: `Gamepad Case (${(h.gamepadStyle || 'snes').toUpperCase()})`,
+  };
   const hostDimTxt =
     h.shape === 'cube'
       ? `${h.cols}×${h.rows}×${h.heightU ?? 3}U`
       : h.shape === 'square'
       ? `${h.cols}×${h.rows}U`
+      : h.shape === 'gamepad'
+      ? `${h.gamepadScale ?? 100}% · ${(h.gamepadBottom || 'flat') === 'ergonomic' ? 'Ergonomic' : 'Flat'} Bottom`
       : `Ø${h.diameterU ?? 5}U`;
 
   const lines = [

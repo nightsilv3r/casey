@@ -27,7 +27,8 @@ export function buildOled096(cfg, tokens = {}) {
   const frameW = isFlush ? outerW - 2.2 : outerW;
   const frameD = isFlush ? outerD - 2.2 : outerD;
 
-  const bezel = makeRectFrame(frameW, frameD, winW, winD, bezelH + skirtDepth, -skirtDepth, 1.8);
+  const bezelTopY = isFlush ? -0.15 : bezelH;
+  const bezel = makeRectFrame(frameW, frameD, winW, winD, bezelTopY + skirtDepth, -skirtDepth, 1.8);
   const bosses = [];
   const cutDepth = Math.max(tokens.hostThickness ?? 6, skirtDepth) + 3.0;
   for (const sx of [-11.5, 11.5]) {
@@ -188,7 +189,8 @@ export function buildTftDisplay(cfg, tokens = {}) {
   if (s.round) {
     const outerR = Math.max(s.outerR, s.winR + border);
     const frameR = isFlush ? Math.max(s.winR + 0.9, outerR - 1.15) : outerR;
-    const bezel = makeRing(frameR, s.winR, bezelH + skirtDepth, -skirtDepth, 40);
+    const bezelTopY = isFlush ? -0.15 : bezelH;
+    const bezel = makeRing(frameR, s.winR, bezelTopY + skirtDepth, -skirtDepth, 40);
     parts.push({
       geometry: bezel,
       colorSlot: cfg.colorSlot,
@@ -221,8 +223,9 @@ export function buildTftDisplay(cfg, tokens = {}) {
   const outerD = s.winD + border * 2;
   const frameW = isFlush ? Math.max(s.winW + 1.4, outerW - 2.2) : outerW;
   const frameD = isFlush ? Math.max(s.winD + 1.4, outerD - 2.2) : outerD;
+  const bezelTopY = isFlush ? -0.15 : bezelH;
   const geos = [
-    makeRectFrame(frameW, frameD, s.winW, s.winD, bezelH + skirtDepth, -skirtDepth, 1.8),
+    makeRectFrame(frameW, frameD, s.winW, s.winD, bezelTopY + skirtDepth, -skirtDepth, 1.8),
   ];
 
   // Underside 4x M3 mounting bosses at exact datasheet spacing (when board has corner holes)

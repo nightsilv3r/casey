@@ -13,11 +13,13 @@ import { getHostDimensions } from './host-engine.js';
 import { getFilamentColor, state } from './state.js';
 
 import {
+  buildFreeformButton,
   buildGamepadDpad,
   buildMxKey,
   buildPotentiometer,
   buildRotaryEncoder,
   buildRotaryPoti,
+  buildShoulderTrigger,
   buildSwitchMount,
   buildTactileButton,
 } from '../library/inputs/builders.js';
@@ -43,6 +45,8 @@ const BUILDERS = {
   switch_mount: buildSwitchMount,
   gamepad_dpad: buildGamepadDpad,
   potentiometer: buildPotentiometer,
+  shoulder_trigger: buildShoulderTrigger,
+  freeform_button: buildFreeformButton,
   ultrasonic_hcsr04: buildUltrasonicHcsr04,
   ir_sensor: buildIrSensor,
   camera_module: buildCameraModule,
@@ -337,7 +341,7 @@ export function createComponentMeshGroup(compId, cfg, options = {}) {
         color: new THREE.Color(hex),
         roughness: 0.48,
         metalness: 0.08,
-        transparent: isGhost || part.previewOnly,
+        transparent: Boolean(isGhost || part.previewOnly),
         opacity: isGhost ? 0.48 : part.previewOnly ? 0.6 : 1.0,
         depthWrite: !isGhost,
         depthTest: !isGhost,
