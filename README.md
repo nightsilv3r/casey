@@ -295,6 +295,16 @@ Edit `library/glyphs.json`:
 
 ---
 
+## License
+
+**Casey** is licensed under **[Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](./LICENSE)** — © 2026 Steffen Mitschelen (`nightsilv3r`).
+
+- **Attribution required:** Please credit **Steffen Mitschelen** and link to this repository when sharing or adapting Casey.
+- **Non-Commercial only:** Commercial use, paid hosting, or selling Casey or derivatives without explicit permission is not permitted.
+- **ShareAlike:** Any remixes or adaptations must be shared under the same license.
+
+---
+
 ## Support
 
 If Casey saved you time or sparked an idea, you can **[Support Casey on Ko-fi](https://ko-fi.com/steffen69128)** to help fuel late-night prototypes, filament spools, and more open releases. ☕️
