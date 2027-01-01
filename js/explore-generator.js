@@ -567,13 +567,159 @@ export function generateExploreProjects(rows = 4, cols = 4) {
       const pal = Math.random() < 0.5 ? basePal : [basePal[1], basePal[0], basePal[2], basePal[3]];
       const spec = createExploreDeviceSpec(FAMILIES[famIdx]);
       const slotNames = ['Slot 1', 'Slot 2', 'Slot 3', 'Slot 4'];
+      const mergedHost = { ...defaultHost, ...spec.host };
+      const allInstances = [...spec.instances];
+
+      // Equip every Explore device with realistic interior electronics (USB port + MCU Tray + optional Battery Bay)
+      if (mergedHost.boxMode) {
+        const dims = getHostDimensions(mergedHost, state.tokens);
+        const wall = mergedHost.wall ?? 2.4;
+        const tubH = Math.max(8.4, (mergedHost.depth ?? 18) - (mergedHost.thickness ?? 4));
+        const wallMidY = (2.4 + tubH) / 2;
+        const maxBatH = Math.max(4, Math.min(8, tubH - 4.5));
+
+        const addUsbPort = (rearZ, std = pick(['usb_c', 'usb_c', 'micro'])) => {
+          allInstances.push({
+            componentId: 'usb_port',
+            target: 'bottom',
+            position: [0, wallMidY, rearZ],
+            normal: [0, 0, -1],
+            config: baseCfg({
+              colorSlot: 3,
+              skirtDepth: 2.4,
+              variants: { standard: std, cableBootClearance: true },
+              params: { borderWidth: 1.8, bezelHeight: 0, cutDepth: 12 },
+            }),
+          });
+        };
+
+        const addMcuTray = (pos, board, alignWithWall = true) => {
+          allInstances.push({
+            componentId: 'mcu_mount',
+            target: 'bottom',
+            position: pos,
+            normal: [0, 1, 0],
+            config: baseCfg({
+              rotation: alignWithWall ? 180 : 0,
+              colorSlot: 4,
+              skirtDepth: 1.5,
+              variants: { board, alignWithWall, autoUsbCutout: false },
+              params: { standoffHeight: 2.5 },
+            }),
+          });
+        };
+
+        let batPos = null;
+        let batW = 30;
+        let batL = 18;
+        let holeWall = 'back';
+
+        if (mergedHost.shape === 'sphere') {
+          addMcuTray([0, 2.4, 0], pick(['xiao', 'esp32_c3_mini']), false);
+        } else if (mergedHost.shape === 'gamepad') {
+          const gp = mergedHost.gamepadStyle || 'snes';
+          const gpUsbZ = { snes: -26, nes: -26.5, psx: -37, n64: -74 }[gp] ?? -26;
+          const gpMcuZ = { snes: -12, nes: -13, psx: -23, n64: -56 }[gp] ?? -12;
+          addUsbPort(gpUsbZ, 'usb_c');
+          addMcuTray([0, 2.4, gpMcuZ], 'xiao', true);
+          if (Math.random() < 0.65) {
+            if (gp === 'snes' || gp === 'nes') {
+              batPos = [0, 2.4, gp === 'snes' ? 10 : 9];
+              batW = 32;
+              batL = 16;
+            } else if (gp === 'psx') {
+              batPos = [0, 2.4, -2];
+              batW = 36;
+              batL = 18;
+            } else {
+              batPos = [0, 2.4, 10];
+              batW = 22;
+              batL = 34;
+            }
+          }
+        } else if (mergedHost.shape === 'circle') {
+          addUsbPort(-dims.radius);
+          addMcuTray([0, 2.4, -(dims.radius - wall - 13.5)], pick(['xiao', 'esp32_c3_mini']), true);
+          if (dims.radius >= 38 && Math.random() < 0.65) {
+            batPos = [0, 2.4, Math.min(18, dims.radius * 0.28)];
+            batW = 28;
+            batL = 18;
+          }
+        } else if (mergedHost.shape === 'square' || mergedHost.shape === 'cube') {
+          const innerW = dims.width - wall * 2;
+          const innerD = dims.depth - wall * 2;
+          const maxInnerZ = dims.depth / 2 - wall;
+          const boardPool =
+            innerD >= 56
+              ? ['pro_micro', 'xiao', 'esp32_c3_mini', 'pico', 'esp32']
+              : innerD >= 40
+              ? ['pro_micro', 'xiao', 'esp32_c3_mini']
+              : ['xiao', 'esp32_c3_mini'];
+          const boardId = pick(boardPool);
+          const trayHalfL =
+            { pro_micro: 18.9, xiao: 12.7, esp32_c3_mini: 13.45, pico: 27.7, esp32: 27.9 }[boardId] || 13.5;
+
+          addUsbPort(-dims.depth / 2);
+          addMcuTray([0, 2.4, -(maxInnerZ - trayHalfL)], boardId, true);
+
+          const freeFrontZ = innerD - trayHalfL * 2 - 6;
+          if (Math.random() < 0.65) {
+            if (innerW >= 78 && innerD >= 34) {
+              batW = Math.min(26, Math.max(18, Math.floor((innerW - 36) / 2 - 6)));
+              batL = Math.min(38, Math.max(20, Math.floor(innerD - 14)));
+              batPos = [dims.width / 2 - wall - (batW + 4.6) / 2 - 2.0, 2.4, 0];
+              holeWall = 'left';
+            } else if (freeFrontZ >= 20) {
+              batW = Math.min(40, Math.max(20, Math.floor(innerW - 14)));
+              batL = Math.min(24, Math.max(14, Math.floor(freeFrontZ - 5)));
+              batPos = [0, 2.4, maxInnerZ - (batL + 4.6) / 2 - 1.5];
+              holeWall = 'back';
+            }
+          }
+        }
+
+        if (batPos) {
+          allInstances.push({
+            componentId: 'battery_compartment',
+            target: 'bottom',
+            position: batPos,
+            normal: [0, 1, 0],
+            config: baseCfg({
+              colorSlot: 4,
+              skirtDepth: 1.5,
+              variants: {
+                holeFront: holeWall === 'front',
+                holeBack: holeWall === 'back',
+                holeLeft: holeWall === 'left',
+                holeRight: holeWall === 'right',
+                holeStyle: pick(['slot', 'slot', 'hole']),
+                previewBattery: true,
+              },
+              params: {
+                batteryWidth: batW,
+                batteryLength: batL,
+                batteryHeight: maxBatH,
+                clearance: 0.6,
+                wallThickness: 2.0,
+                holeWidth: 6.0,
+                holeHeight: Math.min(5.0, maxBatH - 1.5),
+                holeElevation: 50,
+                holeFrontPos: 0,
+                holeBackPos: 0,
+                holeLeftPos: 0,
+                holeRightPos: 0,
+              },
+            }),
+          });
+        }
+      }
 
       projects.push({
         name: spec.name,
-        host: { ...defaultHost, ...spec.host },
+        host: mergedHost,
         tokens: structuredClone(state.tokens),
         filaments: [0, 1, 2, 3].map((i) => ({ slot: i + 1, name: slotNames[i], color: pal[i] || pal[0] })),
-        instances: spec.instances.map((inst, idx) => ({
+        instances: allInstances.map((inst) => ({
           ...inst,
           id: genInstanceId(),
           name: state.manifest?.components?.find((comp) => comp.id === inst.componentId)?.name || inst.componentId,

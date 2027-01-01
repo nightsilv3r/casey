@@ -32,6 +32,7 @@ const COMP_ICONS = {
   led_bezel: 'lightbulb',
   perfboard: 'grid_4x4',
   mcu_mount: 'developer_board',
+  battery_compartment: 'battery_charging_full',
   usb_port: 'usb',
   cable_grommet: 'settings_input_component',
   magnet_pocket: 'adjust',
@@ -642,6 +643,10 @@ export class UIManager {
     const matchesShowWhen = (rule) => {
       if (!rule || typeof rule !== 'object') return true;
       for (const [k, expected] of Object.entries(rule)) {
+        if (k === '_any' && Array.isArray(expected)) {
+          if (!expected.some((sub) => matchesShowWhen(sub))) return false;
+          continue;
+        }
         const actual = state.config.variants[k];
         if (expected && typeof expected === 'object' && !Array.isArray(expected)) {
           if ('not' in expected && actual === expected.not) return false;

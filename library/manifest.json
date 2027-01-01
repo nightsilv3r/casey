@@ -1556,6 +1556,221 @@
       ]
     },
     {
+      "id": "battery_compartment",
+      "category": "electronics",
+      "name": "Battery Bay",
+      "description": "Adjustable 4-wall battery box sized in mm with per-wall toggleable & movable cable cutouts.",
+      "footprint": [
+        2,
+        3
+      ],
+      "defaultMode": "positive",
+      "defaultColorSlot": 4,
+      "variants": [
+        {
+          "id": "holeFront",
+          "label": "Front Cable Hole",
+          "type": "checkbox",
+          "default": true
+        },
+        {
+          "id": "holeBack",
+          "label": "Back Cable Hole",
+          "type": "checkbox",
+          "default": false
+        },
+        {
+          "id": "holeLeft",
+          "label": "Left Cable Hole",
+          "type": "checkbox",
+          "default": false
+        },
+        {
+          "id": "holeRight",
+          "label": "Right Cable Hole",
+          "type": "checkbox",
+          "default": false
+        },
+        {
+          "id": "holeStyle",
+          "label": "Hole Style",
+          "type": "select",
+          "default": "slot",
+          "showWhen": {
+            "_any": [
+              { "holeFront": true },
+              { "holeBack": true },
+              { "holeLeft": true },
+              { "holeRight": true }
+            ]
+          },
+          "options": [
+            {
+              "value": "slot",
+              "label": "Top Slot"
+            },
+            {
+              "value": "hole",
+              "label": "Through Hole"
+            }
+          ]
+        },
+        {
+          "id": "previewBattery",
+          "label": "Preview Battery",
+          "type": "checkbox",
+          "default": true
+        }
+      ],
+      "params": [
+        {
+          "id": "batteryWidth",
+          "label": "Battery Width (mm)",
+          "type": "number",
+          "default": 30,
+          "min": 8,
+          "max": 150,
+          "step": 0.5
+        },
+        {
+          "id": "batteryLength",
+          "label": "Battery Length (mm)",
+          "type": "number",
+          "default": 50,
+          "min": 8,
+          "max": 150,
+          "step": 0.5
+        },
+        {
+          "id": "batteryHeight",
+          "label": "Wall Height (mm)",
+          "type": "number",
+          "default": 8,
+          "min": 2,
+          "max": 60,
+          "step": 0.5
+        },
+        {
+          "id": "clearance",
+          "label": "Fit Clearance (mm)",
+          "type": "number",
+          "default": 0.6,
+          "min": 0,
+          "max": 4,
+          "step": 0.1
+        },
+        {
+          "id": "wallThickness",
+          "label": "Wall Thickness (mm)",
+          "type": "number",
+          "default": 2.0,
+          "min": 1.0,
+          "max": 5.0,
+          "step": 0.2
+        },
+        {
+          "id": "holeWidth",
+          "label": "Cable Width (mm)",
+          "type": "number",
+          "default": 6.0,
+          "min": 2.0,
+          "max": 25.0,
+          "step": 0.5,
+          "showWhen": {
+            "_any": [
+              { "holeFront": true },
+              { "holeBack": true },
+              { "holeLeft": true },
+              { "holeRight": true }
+            ]
+          }
+        },
+        {
+          "id": "holeHeight",
+          "label": "Cable Height (mm)",
+          "type": "number",
+          "default": 5.0,
+          "min": 2.0,
+          "max": 25.0,
+          "step": 0.5,
+          "showWhen": {
+            "_any": [
+              { "holeFront": true },
+              { "holeBack": true },
+              { "holeLeft": true },
+              { "holeRight": true }
+            ]
+          }
+        },
+        {
+          "id": "holeElevation",
+          "label": "Hole Height (%)",
+          "type": "number",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 5,
+          "showWhen": {
+            "holeStyle": "hole",
+            "_any": [
+              { "holeFront": true },
+              { "holeBack": true },
+              { "holeLeft": true },
+              { "holeRight": true }
+            ]
+          }
+        },
+        {
+          "id": "holeFrontPos",
+          "label": "Front Hole Pos (%)",
+          "type": "number",
+          "default": 0,
+          "min": -100,
+          "max": 100,
+          "step": 5,
+          "showWhen": {
+            "holeFront": true
+          }
+        },
+        {
+          "id": "holeBackPos",
+          "label": "Back Hole Pos (%)",
+          "type": "number",
+          "default": 0,
+          "min": -100,
+          "max": 100,
+          "step": 5,
+          "showWhen": {
+            "holeBack": true
+          }
+        },
+        {
+          "id": "holeLeftPos",
+          "label": "Left Hole Pos (%)",
+          "type": "number",
+          "default": 0,
+          "min": -100,
+          "max": 100,
+          "step": 5,
+          "showWhen": {
+            "holeLeft": true
+          }
+        },
+        {
+          "id": "holeRightPos",
+          "label": "Right Hole Pos (%)",
+          "type": "number",
+          "default": 0,
+          "min": -100,
+          "max": 100,
+          "step": 5,
+          "showWhen": {
+            "holeRight": true
+          }
+        }
+      ]
+    },
+    {
       "id": "usb_port",
       "category": "connectors",
       "name": "USB Port",

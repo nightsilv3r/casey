@@ -1421,17 +1421,22 @@ export function buildShoulderTrigger(cfg, tokens = {}) {
   parts.push({ geometry: slotCut, isHostCutout: true, role: 'cutout' });
 
   // 2. Low-Profile Support-Free Open-Top 6×6 mm Tactile Switch Cradle(s) (1 or 2 stacked!)
+  // Generous 6.55 mm pocket for effortless drop-in fit + open-wing center spine so all 4 switch feet/pins
+  // are 100% accessible from behind and below for soldering.
   const swBodyH = 3.5;
-  const swGap = 6.2; // 6.0 mm switch + 0.2 mm FDM fit
+  const swGap = 6.55; // 6.0 mm switch + 0.55 mm comfortable FDM drop-in clearance
   const flangeFrontY = -wallT - 0.15;
   const flangeBackY = -wallT - 1.15; // Lean 1.0 mm captive retention flange
   const plungerTipY = flangeBackY - 0.55; // Compact switch contact gap
   const swBaseY = plungerTipY - swH;
-  const backWallT = 1.4;
+  const backWallT = 1.2;
+  const spineW = 2.2; // Sits behind flat center of 6×6 switch, leaving all 4 corner pins (|x|≈2.25 mm) wide open!
   const cradleBackY = swBaseY - backWallT;
-  const cradleDepthY = Math.max(3.2, -wallT + 0.4 - cradleBackY);
-  const cradleW = swGap + 2.8; // 9.0 mm outer width
-  const shelfT = 1.1;
+  const frontShelfDepthY = Math.max(2.0, -wallT + 0.4 - swBaseY);
+  const spineDepthY = Math.max(3.2, -wallT + 0.4 - cradleBackY);
+  const cheekW = 1.3;
+  const cradleW = swGap + cheekW * 2;
+  const shelfT = 0.9; // Slim bottom support shelf so switch feet remain accessible from below
   const lowestZ = zOffsets[zOffsets.length - 1];
   const highestZ = zOffsets[0];
   const floorZ = lowestZ + swGap / 2 + shelfT / 2;
@@ -1439,28 +1444,31 @@ export function buildShoulderTrigger(cfg, tokens = {}) {
   const cradleCenterZ = (lowestZ + highestZ) / 2;
 
   const cradleGeos = [];
-  const wireCuts = [];
-  // Shared rear backstop wall behind the 6×6 switch(es)
-  cradleGeos.push(makeBox(cradleW, backWallT, totalCradleH, 0, cradleBackY, cradleCenterZ));
-  // Shared left & right switch locating cheeks
+  // Slim center rear backstop spine behind the flat center of the 6×6 switch(es) — leaves left & right pin sides 100% open!
+  cradleGeos.push(makeBox(spineW, backWallT, totalCradleH + shelfT, 0, cradleBackY, cradleCenterZ + shelfT / 2));
+  // Left & right switch locating cheeks (span only the switch body Y, never blocking rear pins)
   cradleGeos.push(
-    makeBox(1.4, swBodyH + 0.4, totalCradleH, -(swGap / 2 + 0.7), swBaseY, cradleCenterZ),
-    makeBox(1.4, swBodyH + 0.4, totalCradleH, swGap / 2 + 0.7, swBaseY, cradleCenterZ)
+    makeBox(cheekW, swBodyH + 0.4, totalCradleH, -(swGap / 2 + cheekW / 2), swBaseY, cradleCenterZ),
+    makeBox(cheekW, swBodyH + 0.4, totalCradleH, swGap / 2 + cheekW / 2, swBaseY, cradleCenterZ)
   );
-  // Slim bottom support shelf tying the cradle forward into the inner case wall
-  cradleGeos.push(makeBox(cradleW, cradleDepthY, shelfT, 0, cradleBackY, floorZ));
+  // Slim front bottom support shelf tying cheeks forward into the inner case wall (open behind swBaseY under the pins!)
+  cradleGeos.push(makeBox(cradleW, frontShelfDepthY, shelfT, 0, swBaseY, floorZ));
+  // Center spine tie along bottom shelf back to the rear backstop
+  cradleGeos.push(makeBox(spineW, spineDepthY, shelfT, 0, cradleBackY, floorZ));
 
-  // If Dual (L1 + L2), add a clean middle partition shelf between upper & lower 6×6 switches
+  // If Dual (L1 + L2), add a clean middle partition shelf between upper & lower 6×6 switches (keeps rear pin wings open)
   if (count === 2) {
-    cradleGeos.push(makeBox(cradleW, swBodyH + backWallT, Math.max(0.9, stackGap * 0.7), 0, cradleBackY, 0));
+    const midShelfT = Math.min(Math.max(0.8, stackGap * 0.7), Math.max(0.6, pitchZ - swGap));
+    cradleGeos.push(makeBox(cradleW, swBodyH, midShelfT, 0, swBaseY, 0));
+    cradleGeos.push(makeBox(spineW, swBodyH + backWallT, midShelfT, 0, cradleBackY, 0));
   }
 
-  // Subtle low-profile underside bevel (only 1.0 mm below bottom shelf!)
+  // Minimal 0.6 mm front underside chamfer tying bottom shelf into the inner wall without thickening below the pins
   const gHalfW = cradleW / 2;
-  const gY0 = cradleBackY;
+  const gY0 = swBaseY;
   const gY1 = -wallT + 0.4;
   const gZ0 = floorZ + shelfT / 2 - 0.1;
-  const gZ1 = gZ0 + 1.0;
+  const gZ1 = gZ0 + 0.6;
   const wedgeShape = new THREE.Shape();
   wedgeShape.moveTo(gY0, gZ0);
   wedgeShape.lineTo(gY1, gZ0);
@@ -1477,11 +1485,7 @@ export function buildShoulderTrigger(cfg, tokens = {}) {
   wedgeExtrude.computeVertexNormals();
   cradleGeos.push(wedgeExtrude);
 
-  // Wire-routing slot(s) through the back wall behind each switch
-  for (const zOff of zOffsets) {
-    wireCuts.push(makeBox(3.8, backWallT + 1.2, 3.0, 0, cradleBackY - 0.6, zOff + 1.2));
-  }
-  const cradleGeo = csgSubtract(csgUnion(cradleGeos), wireCuts);
+  const cradleGeo = csgUnion(cradleGeos);
   parts.push({
     geometry: cradleGeo,
     colorSlot: cfg.colorSlot,

@@ -274,3 +274,135 @@ export function buildMcuMount(cfg) {
 
   return parts;
 }
+
+/**
+ * Adjustable 4-Wall Battery Compartment:
+ * User specifies exact battery dimensions in mm; generates 4 perimeter walls fused cleanly
+ * into the enclosure floor, with per-wall toggleable & movable cable cutouts.
+ */
+export function buildBatteryCompartment(cfg) {
+  const batW = Math.max(6, Math.min(200, cfg.params.batteryWidth ?? 30));
+  const batL = Math.max(6, Math.min(200, cfg.params.batteryLength ?? 50));
+  const wallH = Math.max(2, Math.min(60, cfg.params.batteryHeight ?? 8));
+  const clear = Math.max(0, Math.min(4, cfg.params.clearance ?? 0.6));
+  const wallT = Math.max(1.0, Math.min(5.0, cfg.params.wallThickness ?? 2.0));
+
+  const innerW = batW + clear;
+  const innerL = batL + clear;
+  const outerW = innerW + wallT * 2;
+  const outerL = innerL + wallT * 2;
+  // Tiny 0.4 mm downward overlap for watertight CSG fusion into the host floor
+  const floorOverlap = 0.4;
+
+  // Hollow 4-wall perimeter frame (single watertight extrusion)
+  const outerShape = roundedRectShape(outerW, outerL, Math.min(1.2, wallT * 0.5));
+  const innerHole = roundedRectShape(innerW, innerL, 0.2, true);
+  outerShape.holes.push(innerHole);
+  const baseFrame = extrudeVertical(outerShape, wallH + floorOverlap, -floorOverlap, false);
+
+  // Per-wall cable cutouts (Front +Z, Back -Z, Left -X, Right +X)
+  const holeStyle = cfg.variants?.holeStyle ?? 'slot';
+  const holeW = Math.max(2.0, cfg.params.holeWidth ?? 6.0);
+  const holeH = Math.max(2.0, cfg.params.holeHeight ?? 5.0);
+  const holeElevPct = THREE.MathUtils.clamp(cfg.params.holeElevation ?? 50, 0, 100);
+  const cutThick = wallT + 2.4;
+
+  const wallSpecs = [
+    {
+      enabled: cfg.variants?.holeFront ?? true,
+      posPct: cfg.params.holeFrontPos ?? 0,
+      span: innerW,
+      axis: 'z',
+      wallCoord: innerL / 2 + wallT / 2,
+    },
+    {
+      enabled: Boolean(cfg.variants?.holeBack),
+      posPct: cfg.params.holeBackPos ?? 0,
+      span: innerW,
+      axis: 'z',
+      wallCoord: -(innerL / 2 + wallT / 2),
+    },
+    {
+      enabled: Boolean(cfg.variants?.holeLeft),
+      posPct: cfg.params.holeLeftPos ?? 0,
+      span: innerL,
+      axis: 'x',
+      wallCoord: -(innerW / 2 + wallT / 2),
+    },
+    {
+      enabled: Boolean(cfg.variants?.holeRight),
+      posPct: cfg.params.holeRightPos ?? 0,
+      span: innerL,
+      axis: 'x',
+      wallCoord: innerW / 2 + wallT / 2,
+    },
+  ];
+
+  const holes = [];
+  for (const w of wallSpecs) {
+    if (!w.enabled) continue;
+    const cornerMargin = 0.8;
+    const effW = Math.min(holeW, Math.max(2.0, w.span - cornerMargin * 2));
+    const maxTravel = Math.max(0, (w.span - effW) / 2 - cornerMargin);
+    const offset = (THREE.MathUtils.clamp(w.posPct, -100, 100) / 100) * maxTravel;
+
+    let cutGeo;
+    if (holeStyle === 'hole') {
+      // Closed pass-through rounded/pill hole movable horizontally & vertically
+      const effH = Math.min(holeH, Math.max(1.6, wallH - 1.2));
+      const minCy = effH / 2 + 0.4;
+      const maxCy = Math.max(minCy, wallH - effH / 2 - 0.8);
+      const cy = minCy + (holeElevPct / 100) * (maxCy - minCy);
+      const profile = roundedRectShape(effW, effH, Math.min(effW, effH) * 0.48);
+      cutGeo = extrudeVertical(profile, cutThick, -cutThick / 2, false);
+      // extrudeVertical extrudes along +Y (shape X->X, shape Y->-Z).
+      // RotateX(+PI/2): shape X->X, shape Y->+Y, extrude +Y->+Z!
+      cutGeo.rotateX(Math.PI / 2);
+      if (w.axis === 'z') {
+        cutGeo.translate(offset, cy, w.wallCoord);
+      } else {
+        cutGeo.rotateY(Math.PI / 2);
+        cutGeo.translate(w.wallCoord, cy, offset);
+      }
+    } else {
+      // Open-top U-slot from top of wall down by holeH (flushes to floor when holeH >= wallH)
+      const yBottom = Math.max(0.0, wallH - holeH);
+      const yTop = wallH + 1.2;
+      const cutH = yTop - yBottom;
+      const cy = (yBottom + yTop) / 2;
+      const cornerR = yBottom > 0.15 ? Math.min(effW * 0.45, cutH * 0.35) : 0.05;
+      const profile = roundedRectShape(effW, cutH, cornerR);
+      cutGeo = extrudeVertical(profile, cutThick, -cutThick / 2, false);
+      cutGeo.rotateX(Math.PI / 2);
+      if (w.axis === 'z') {
+        cutGeo.translate(offset, cy, w.wallCoord);
+      } else {
+        cutGeo.rotateY(Math.PI / 2);
+        cutGeo.translate(w.wallCoord, cy, offset);
+      }
+    }
+    holes.push(cutGeo);
+  }
+
+  const finalGeo = holes.length > 0 ? csgSubtract(baseFrame, holes) : baseFrame;
+  const parts = [
+    {
+      geometry: finalGeo,
+      colorSlot: cfg.colorSlot,
+      role: 'core',
+    },
+  ];
+
+  // Optional non-exported visual battery block to verify fit & clearance inside the bay
+  if (cfg.variants?.previewBattery ?? true) {
+    const batPreviewH = Math.max(1.2, wallH - 0.4);
+    parts.push({
+      geometry: makeBox(batW, batPreviewH, batL, 0, 0.2, 0),
+      colorSlot: 3,
+      previewOnly: true,
+      role: 'core',
+    });
+  }
+
+  return parts;
+}

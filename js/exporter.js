@@ -289,6 +289,11 @@ function generatePartsReferenceMarkdown(zipFilename, items, stateInstances) {
       const hMm = p.heightMm ?? (p.heightCm ?? 2) * 10;
       const shape = v.shape === 'round' ? `Round Ø${wMm} mm` : `${wMm}×${hMm} mm`;
       addBom('Electronics', `Perfboard / Solder Matrix (${p.pitchMm ?? 2.54} mm pitch)`, shape, 1);
+    } else if (id === 'battery_compartment') {
+      const bw = p.batteryWidth ?? 30;
+      const bl = p.batteryLength ?? 50;
+      const bh = p.batteryHeight ?? 8;
+      addBom('Electronics', `Battery (${bw}×${bl}×${bh} mm)`, 'Adjustable 4-wall Battery Bay', 1);
     } else if (id === 'camera_module') {
       const c = camNames[v.model ?? 'esp32_cam'] || camNames.esp32_cam;
       addBom('Sensors', c.name, c.spec, 1);

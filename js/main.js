@@ -1369,6 +1369,44 @@ function generateRandomPad(ui, silent = false) {
     ...overrides,
   });
 
+  const makeBatteryBay = (position, batW, batL, maxWallH, holeWall = 'back') => {
+    const h = Math.max(4, Math.min(maxWallH, pick([6, 7, 8])));
+    const style = pick(['slot', 'slot', 'hole']);
+    return {
+      id: genInstanceId(),
+      componentId: 'battery_compartment',
+      target: 'bottom',
+      position,
+      normal: [0, 1, 0],
+      config: baseCfg({
+        colorSlot: 4,
+        skirtDepth: 1.5,
+        variants: {
+          holeFront: holeWall === 'front',
+          holeBack: holeWall === 'back',
+          holeLeft: holeWall === 'left',
+          holeRight: holeWall === 'right',
+          holeStyle: style,
+          previewBattery: true,
+        },
+        params: {
+          batteryWidth: batW,
+          batteryLength: batL,
+          batteryHeight: h,
+          clearance: 0.6,
+          wallThickness: 2.0,
+          holeWidth: 6.0,
+          holeHeight: Math.min(5.0, h - 1.5),
+          holeElevation: 50,
+          holeFrontPos: 0,
+          holeBackPos: 0,
+          holeLeftPos: 0,
+          holeRightPos: 0,
+        },
+      }),
+    };
+  };
+
   const instances = [];
   const keycapStyle = pick(['dsa', 'cherry', 'dome', 'typewriter']);
   const knobStyle = pick(['knurled', 'smooth']);
@@ -1852,10 +1890,14 @@ function generateRandomPad(ui, silent = false) {
         params: { standoffHeight: 3.0 },
       }),
     });
+    if (radius >= 38 && Math.random() < 0.7) {
+      const tubH = Math.max(8.4, state.host.depth - state.host.thickness);
+      instances.push(makeBatteryBay([0, 2.4, Math.min(18, radius * 0.28)], 30, 20, tubH - 4.5, 'back'));
+    }
   } else if (shape === 'gamepad') {
     const styleNames = { snes: 'SNES', nes: 'NES', psx: 'PSX', n64: 'N64' };
     designLabel = `${styleNames[gpStyle] || 'SNES'} ${gpBottom === 'ergonomic' ? 'Ergonomic' : 'Retro'} Gamepad`;
-    const floorY = gpBottom === 'ergonomic' ? 3.2 : 2.4;
+    const floorY = 2.4;
     const tubH = Math.max(8.4, state.host.depth - state.host.thickness);
     const wallMidY = (floorY + tubH) / 2;
     const dpadVariant = pick(['cross', 'disc']);
@@ -1990,6 +2032,9 @@ function generateRandomPad(ui, silent = false) {
           params: { standoffHeight: 2.5 },
         }),
       });
+      if (Math.random() < 0.75) {
+        instances.push(makeBatteryBay([0, floorY, 10], 32, 16, tubH - floorY - 3.0, 'back'));
+      }
     } else if (gpStyle === 'nes') {
       instances.push({
         id: genInstanceId(),
@@ -2068,6 +2113,9 @@ function generateRandomPad(ui, silent = false) {
           params: { standoffHeight: 2.5 },
         }),
       });
+      if (Math.random() < 0.75) {
+        instances.push(makeBatteryBay([0, floorY, 9], 32, 16, tubH - floorY - 3.0, 'back'));
+      }
     } else if (gpStyle === 'psx') {
       instances.push({
         id: genInstanceId(),
@@ -2169,6 +2217,9 @@ function generateRandomPad(ui, silent = false) {
           params: { standoffHeight: 2.5 },
         }),
       });
+      if (Math.random() < 0.75) {
+        instances.push(makeBatteryBay([0, floorY, -2], 36, 18, tubH - floorY - 3.5, 'back'));
+      }
     } else {
       // N64 Trident Controller!
       instances.push({
@@ -2268,6 +2319,9 @@ function generateRandomPad(ui, silent = false) {
           params: { standoffHeight: 2.5 },
         }),
       });
+      if (Math.random() < 0.75) {
+        instances.push(makeBatteryBay([0, floorY, 10], 22, 36, tubH - floorY - 3.5, 'back'));
+      }
     }
   } else if (shape === 'sphere') {
     const cutLabel =
@@ -2564,6 +2618,13 @@ function generateRandomPad(ui, silent = false) {
         params: { standoffHeight: 3.0 },
       }),
     });
+    const cubeFreeZ = innerD - trayHalfL * 2 - 6;
+    if (cubeFreeZ >= 20 && Math.random() < 0.7) {
+      const batW = Math.min(34, Math.max(18, Math.floor(totalW - state.host.wall * 2 - 14)));
+      const batL = Math.min(24, Math.max(14, Math.floor(cubeFreeZ - 5)));
+      const batZ = totalD / 2 - state.host.wall - (batL + 4.6) / 2 - 1.5;
+      instances.push(makeBatteryBay([0, 2.4, batZ], batW, batL, 8, 'back'));
+    }
   } else {
     designLabel = `${cols}×${rows}U Custom Deck`;
     populateRectFace(
@@ -2618,6 +2679,23 @@ function generateRandomPad(ui, silent = false) {
         params: { standoffHeight: 3.0 },
       }),
     });
+    const totalW = cols * u + Math.max(0, cols - 1) * gap + state.tokens.marginMm * 2;
+    const innerW = totalW - state.host.wall * 2;
+    const maxBatH = Math.max(4, tubH - 4.5);
+    const freeFrontZ = innerDepth - trayHalfL * 2 - 6;
+    if (Math.random() < 0.7) {
+      if (innerW >= 78 && innerDepth >= 34) {
+        const batW = Math.min(26, Math.max(18, Math.floor((innerW - 36) / 2 - 6)));
+        const batL = Math.min(38, Math.max(20, Math.floor(innerDepth - 14)));
+        const batX = totalW / 2 - state.host.wall - (batW + 4.6) / 2 - 2.0;
+        instances.push(makeBatteryBay([batX, 2.4, 0], batW, batL, maxBatH, 'left'));
+      } else if (freeFrontZ >= 20) {
+        const batW = Math.min(40, Math.max(20, Math.floor(innerW - 14)));
+        const batL = Math.min(24, Math.max(14, Math.floor(freeFrontZ - 5)));
+        const batZ = maxInnerZ - (batL + 4.6) / 2 - 1.5;
+        instances.push(makeBatteryBay([0, 2.4, batZ], batW, batL, maxBatH, 'back'));
+      }
+    }
   }
 
   state.instances = instances;

@@ -25,7 +25,7 @@ import {
 } from '../library/inputs/builders.js';
 import { buildCameraModule, buildIrSensor, buildUltrasonicHcsr04 } from '../library/sensors/builders.js';
 import { buildLedBezel, buildOled096, buildTftDisplay } from '../library/feedback/builders.js';
-import { buildMcuMount, buildPerfboard } from '../library/electronics/builders.js';
+import { buildBatteryCompartment, buildMcuMount, buildPerfboard } from '../library/electronics/builders.js';
 import {
   buildCableGrommet,
   buildUsbPort,
@@ -55,6 +55,7 @@ const BUILDERS = {
   led_bezel: buildLedBezel,
   perfboard: buildPerfboard,
   mcu_mount: buildMcuMount,
+  battery_compartment: buildBatteryCompartment,
   usb_port: buildUsbPort,
   cable_grommet: buildCableGrommet,
   magnet_pocket: buildMagnetPocket,
