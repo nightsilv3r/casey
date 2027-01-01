@@ -268,15 +268,28 @@ function buildGamepadSolid(style, scale, inset, height, yMin) {
 }
 
 /**
- * Build a smoothly contoured Ergonomic Bottom solid (cached for instant slider updates!).
+ * Compute the ergonomic bottom bevel height for a given solid height.
  */
-function buildGamepadErgonomicSolid(style, scale, height, yMin) {
+function getGamepadErgonomicBevelH(height) {
+  const h = Math.max(1.0, height);
+  return Math.min(5.2, Math.max(2.2, h * 0.4), Math.max(0.5, h - 0.5));
+}
+
+/**
+ * Build a smoothly contoured Ergonomic Bottom solid (cached for instant slider updates!).
+ * Optional `extraInset` + `bevelHOverride` let hollow inner cavities mirror the exact outer bevel
+ * so walls and bottom floor stay solidly connected at full wall thickness everywhere.
+ */
+function buildGamepadErgonomicSolid(style, scale, height, yMin, extraInset = 0, bevelHOverride = null) {
   const s = Math.max(0.4, scale);
   const h = Math.max(1.0, height);
-  const key = `ergo|${style}|${s.toFixed(3)}|${h.toFixed(2)}`;
+  const extra = Math.max(0, extraInset);
+  const bevelH = bevelHOverride != null
+    ? Math.min(bevelHOverride, Math.max(0.5, h - 0.5))
+    : getGamepadErgonomicBevelH(h);
+  const key = `ergo|${style}|${s.toFixed(3)}|${h.toFixed(2)}|${extra.toFixed(2)}|${bevelH.toFixed(2)}`;
 
   const baseGeo = getCachedGamepadGeo(key, () => {
-    const bevelH = Math.min(5.2, Math.max(2.2, h * 0.4));
     const steps = [
       { fracY: 0.0, ins: 4.4 },
       { fracY: 0.34, ins: 2.1 },
@@ -287,10 +300,10 @@ function buildGamepadErgonomicSolid(style, scale, height, yMin) {
     for (let i = 0; i < steps.length - 1; i++) {
       const y0 = steps[i].fracY * bevelH;
       const y1 = steps[i + 1].fracY * bevelH;
-      slices.push(buildGamepadSolid(style, s, steps[i].ins, y1 - y0 + 0.15, y0));
+      slices.push(buildGamepadSolid(style, s, steps[i].ins + extra, y1 - y0 + 0.15, y0));
     }
     const upperH = Math.max(0.5, h - bevelH);
-    slices.push(buildGamepadSolid(style, s, 0, upperH + 0.15, bevelH - 0.15));
+    slices.push(buildGamepadSolid(style, s, extra, upperH + 0.15, bevelH - 0.15));
     return csgUnionGeos(slices);
   });
 
@@ -1480,19 +1493,27 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
 
     if (wallsOnBottom) {
       const tubH = Math.max(plateThick + 6, host.depth - thick);
+      const outerBevelH = isErgo ? getGamepadErgonomicBevelH(tubH) : 0;
       const outerTub = isErgo
-        ? buildGamepadErgonomicSolid(style, scale, tubH, 0)
+        ? buildGamepadErgonomicSolid(style, scale, tubH, 0, 0, outerBevelH)
         : buildGamepadSolid(style, scale, 0, tubH, 0);
-      const floorT = isErgo ? 3.2 : plateThick;
-      const innerCav = buildGamepadSolid(style, scale, clampedWall, tubH - floorT + 1.0, floorT);
+      const floorT = plateThick;
+      // Mirror the ergonomic bevel inward by `clampedWall` so the cavity never pinches
+      // or severs the lower bevel steps from the outer walls during 3D slicing.
+      const innerCav = isErgo
+        ? buildGamepadErgonomicSolid(style, scale, tubH - floorT + 1.0, floorT, clampedWall, outerBevelH)
+        : buildGamepadSolid(style, scale, clampedWall, tubH - floorT + 1.0, floorT);
       geos.push(subtractHostCavities(outerTub, [innerCav]));
 
       if (connType !== 'lip') {
         const positions = getScalingConnectorPositions(host, tokens, bossOuterR);
         const topBossY = tubH - (connType === 'magnets' ? magSpec.pocketH + (host.magnetEmbed ? 1.2 : 0.8) : 4.0);
-        const colH = Math.max(3.5, topBossY - floorT) + 0.25;
+        const colBaseY = isErgo && clampedWall + clearance < 2.1
+          ? Math.max(floorT - 0.25, outerBevelH * 0.68)
+          : floorT - 0.25;
+        const colH = Math.max(3.5, topBossY - colBaseY);
         for (const [bx, bz] of positions) {
-          geos.push(makeCylinder(bossOuterR, bossOuterR, colH, 24, bx, floorT - 0.25, bz));
+          geos.push(makeCylinder(bossOuterR, bossOuterR, colH, 24, bx, colBaseY, bz));
           if (connType === 'magnets') {
             cavities.push(
               host.magnetEmbed
