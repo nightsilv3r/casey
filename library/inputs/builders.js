@@ -599,6 +599,30 @@ export function buildPotentiometer(cfg, tokens) {
  *  3. Flush D-Pad Header Bezel (cap / header): Circular faceplate ring with '+' cross cutout
  *     that drops flush into the top recess (Y = -2..0) to lock the D-Pad captive!
  */
+/**
+ * Shared 6×6 mm tactile switch floor/backplate cutout generator for D-Pad, Shoulder Trigger & Freeform Button:
+ * - 'center_cross' (default): 4 open corner/edge pin windows (2.55×2.55 mm at ±2.025 mm), leaving a solid 1.50 mm
+ *   center '+' cross under the switch body so all 4 edge-mounted switch legs drop straight through unobstructed.
+ * - 'corner_pads': cross-shaped pin/wire exit slot (5.8×3.8 + 3.8×5.8 mm), supporting all 4 outer corners.
+ */
+function makeTactileFloorCuts(x, y, z, floorThick = 1.4, seatMode = 'center_cross') {
+  const cutH = floorThick + 1.0;
+  const cutY = y - 0.5;
+  if (seatMode === 'center_cross') {
+    const cuts = [];
+    for (const sx of [-2.025, 2.025]) {
+      for (const sz of [-2.025, 2.025]) {
+        cuts.push(makeBox(2.55, cutH, 2.55, x + sx, cutY, z + sz));
+      }
+    }
+    return cuts;
+  }
+  return [
+    makeBox(5.8, cutH, 3.8, x, cutY, z),
+    makeBox(3.8, cutH, 5.8, x, cutY, z),
+  ];
+}
+
 export function buildGamepadDpad(cfg, tokens = {}) {
   const parts = [];
   const span = Math.max(18, Math.min(36, cfg.params.dpadSize ?? 26));
@@ -658,12 +682,12 @@ export function buildGamepadDpad(cfg, tokens = {}) {
   }
 
   // Carve the 4× 6.55×6.55 mm tactile switch sockets straight down into the well floor + bottom pin exit slots
+  const switchSeat = cfg.variants?.switchSeat ?? 'center_cross';
   for (const [sx, sz] of switchCenters) {
     // Top-entry 6.55×6.55 mm tactile switch pocket (Y = pocketFloorY .. wellFloorY + 0.5)
     wellCuts.push(makeBox(6.55, wellFloorY - pocketFloorY + 0.5, 6.55, sx, pocketFloorY, sz));
-    // Bottom pin/wire exit slot through the 1.4 mm floor of each switch pocket
-    wellCuts.push(makeBox(5.8, 2.4, 3.8, sx, cradleBotY - 0.5, sz));
-    wellCuts.push(makeBox(3.8, 2.4, 5.8, sx, cradleBotY - 0.5, sz));
+    // Bottom pin/wire exit cutouts through the 1.4 mm floor (Outer Corners or Center Cross)
+    wellCuts.push(...makeTactileFloorCuts(sx, cradleBotY, sz, 1.4, switchSeat));
   }
 
   let cradleSolid = csgSubtract(wellOuterBody, wellCuts);
@@ -1394,7 +1418,7 @@ export function buildShoulderTrigger(cfg, tokens = {}) {
   const protrusion = Math.max(1.0, cfg.params.protrusion ?? 2.4);
   const curveR = Math.max(trigW * 0.65, cfg.params.curveRadius ?? 31.0);
   const wallT = Math.max(1.8, tokens.hostThickness ? Math.min(4.0, tokens.hostThickness) : 2.4);
-  const clr = 0.35; // Smooth FDM sliding clearance per side
+  const clr = 0.4; // Smooth FDM sliding clearance per side (matching Freeform & D-Pad feel)
 
   const pitchZ = trigH + stackGap;
   const zOffsets = count === 2 ? [-pitchZ / 2, pitchZ / 2] : [0];
@@ -1420,55 +1444,42 @@ export function buildShoulderTrigger(cfg, tokens = {}) {
   slotCut.translate(0, 0, -notchExtraTop / 2);
   parts.push({ geometry: slotCut, isHostCutout: true, role: 'cutout' });
 
-  // 2. Low-Profile Support-Free Open-Top 6×6 mm Tactile Switch Cradle(s) (1 or 2 stacked!)
-  // Generous 6.55 mm pocket for effortless drop-in fit + open-wing center spine so all 4 switch feet/pins
-  // are 100% accessible from behind and below for soldering.
+  // 2. Molded 6×6 mm Tactile Switch Holder (1 or 2 stacked) — exact D-Pad / Freeform pocket architecture:
+  // 6.55×6.55 mm pocket, 1.4 mm solid walls & backplate, and cross-shaped 5.8×3.8 / 3.8×5.8 mm rear pin exit slot
+  // so all 4 corners of the switch sit firmly while the 4 pins exit cleanly in either 0° or 90° orientation!
   const swBodyH = 3.5;
-  const swGap = 6.55; // 6.0 mm switch + 0.55 mm comfortable FDM drop-in clearance
+  const swGap = 6.55; // 6.0 mm switch + 0.55 mm comfortable FDM drop-in clearance (matching D-Pad & Freeform)
   const flangeFrontY = -wallT - 0.15;
   const flangeBackY = -wallT - 1.15; // Lean 1.0 mm captive retention flange
   const plungerTipY = flangeBackY - 0.55; // Compact switch contact gap
   const swBaseY = plungerTipY - swH;
-  const backWallT = 1.2;
-  const spineW = 2.2; // Sits behind flat center of 6×6 switch, leaving all 4 corner pins (|x|≈2.25 mm) wide open!
+  const backWallT = 1.4; // Solid 1.4 mm backplate under switch (matching D-Pad & Freeform)
+  const cheekW = 1.4;
+  const shelfT = 1.4;
   const cradleBackY = swBaseY - backWallT;
-  const frontShelfDepthY = Math.max(2.0, -wallT + 0.4 - swBaseY);
-  const spineDepthY = Math.max(3.2, -wallT + 0.4 - cradleBackY);
-  const cheekW = 1.3;
-  const cradleW = swGap + cheekW * 2;
-  const shelfT = 0.9; // Slim bottom support shelf so switch feet remain accessible from below
+  const cradleW = swGap + cheekW * 2; // 9.35 mm
+  const shelfDepthY = Math.max(2.0, -wallT + 0.4 - cradleBackY);
   const lowestZ = zOffsets[zOffsets.length - 1];
   const highestZ = zOffsets[0];
+  const cradleTopZ = highestZ - swGap / 2;
+  const cradleBotZ = lowestZ + swGap / 2 + shelfT;
+  const cradleSpanZ = cradleBotZ - cradleTopZ;
+  const cradleCenterZ = (cradleTopZ + cradleBotZ) / 2;
   const floorZ = lowestZ + swGap / 2 + shelfT / 2;
-  const totalCradleH = (lowestZ - highestZ) + swGap;
-  const cradleCenterZ = (lowestZ + highestZ) / 2;
 
-  const cradleGeos = [];
-  // Slim center rear backstop spine behind the flat center of the 6×6 switch(es) — leaves left & right pin sides 100% open!
-  cradleGeos.push(makeBox(spineW, backWallT, totalCradleH + shelfT, 0, cradleBackY, cradleCenterZ + shelfT / 2));
-  // Left & right switch locating cheeks (span only the switch body Y, never blocking rear pins)
-  cradleGeos.push(
-    makeBox(cheekW, swBodyH + 0.4, totalCradleH, -(swGap / 2 + cheekW / 2), swBaseY, cradleCenterZ),
-    makeBox(cheekW, swBodyH + 0.4, totalCradleH, swGap / 2 + cheekW / 2, swBaseY, cradleCenterZ)
-  );
-  // Slim front bottom support shelf tying cheeks forward into the inner case wall (open behind swBaseY under the pins!)
-  cradleGeos.push(makeBox(cradleW, frontShelfDepthY, shelfT, 0, swBaseY, floorZ));
-  // Center spine tie along bottom shelf back to the rear backstop
-  cradleGeos.push(makeBox(spineW, spineDepthY, shelfT, 0, cradleBackY, floorZ));
+  const cradleGeos = [
+    // Solid switch housing block (carved below with 6.55×6.55 pocket(s) & cross pin-exit slots)
+    makeBox(cradleW, swBodyH + backWallT, cradleSpanZ, 0, cradleBackY, cradleCenterZ),
+    // Bottom support shelf tying the holder solidly forward into the inner case wall
+    makeBox(cradleW, shelfDepthY, shelfT, 0, cradleBackY, floorZ),
+  ];
 
-  // If Dual (L1 + L2), add a clean middle partition shelf between upper & lower 6×6 switches (keeps rear pin wings open)
-  if (count === 2) {
-    const midShelfT = Math.min(Math.max(0.8, stackGap * 0.7), Math.max(0.6, pitchZ - swGap));
-    cradleGeos.push(makeBox(cradleW, swBodyH, midShelfT, 0, swBaseY, 0));
-    cradleGeos.push(makeBox(spineW, swBodyH + backWallT, midShelfT, 0, cradleBackY, 0));
-  }
-
-  // Minimal 0.6 mm front underside chamfer tying bottom shelf into the inner wall without thickening below the pins
+  // Support-free underside gusset tying the bottom shelf cleanly into the inner case wall
   const gHalfW = cradleW / 2;
-  const gY0 = swBaseY;
+  const gY0 = cradleBackY;
   const gY1 = -wallT + 0.4;
   const gZ0 = floorZ + shelfT / 2 - 0.1;
-  const gZ1 = gZ0 + 0.6;
+  const gZ1 = gZ0 + Math.min(3.0, Math.max(1.0, (gY1 - gY0) * 0.45));
   const wedgeShape = new THREE.Shape();
   wedgeShape.moveTo(gY0, gZ0);
   wedgeShape.lineTo(gY1, gZ0);
@@ -1485,7 +1496,19 @@ export function buildShoulderTrigger(cfg, tokens = {}) {
   wedgeExtrude.computeVertexNormals();
   cradleGeos.push(wedgeExtrude);
 
-  const cradleGeo = csgUnion(cradleGeos);
+  const switchSeat = cfg.variants?.switchSeat ?? 'center_cross';
+  const cradleCuts = [];
+  for (const zOff of zOffsets) {
+    const isTop = zOff === highestZ;
+    // 6.55×6.55 mm tactile switch pocket (open toward +Y front and open at -Z top for drop-in)
+    cradleCuts.push(
+      makeBox(swGap, swBodyH + 0.5, swGap + (isTop ? 0.5 : 0), 0, swBaseY, zOff - (isTop ? 0.25 : 0))
+    );
+    // Rear pin/wire exit cutouts through the 1.4 mm backplate (Outer Corners or Center Cross)
+    cradleCuts.push(...makeTactileFloorCuts(0, cradleBackY, zOff, backWallT, switchSeat));
+  }
+
+  const cradleGeo = csgSubtract(csgUnion(cradleGeos), cradleCuts);
   parts.push({
     geometry: cradleGeo,
     colorSlot: cfg.colorSlot,
@@ -1749,116 +1772,152 @@ export function buildFreeformButton(cfg, tokens = {}) {
   const parts = [];
   const kind = cfg.variants?.btnShape ?? 'circle';
   const headerFit = cfg.variants?.headerFit ?? 'press_fit';
-  const swH = Number(cfg.variants?.switchHeight ?? 5.0);
+  const swH = Math.max(4.3, parseFloat(cfg.variants?.switchHeight ?? '5.0') || 5.0);
   const previewOnlyCap = Boolean(cfg.variants?.previewOnlyCap);
 
   const btnW = Math.max(7, cfg.params.btnWidth ?? 16.0);
   const btnD = Math.max(7, cfg.params.btnDepth ?? 16.0);
   const capH = Math.max(1.2, cfg.params.capHeight ?? 3.2);
   const cornerR = Math.max(0, cfg.params.cornerRadius ?? 2.0);
-  const clr = 0.35; // Smooth FDM sliding clearance per side
+  const clr = 0.4; // Smooth FDM sliding clearance per side (matching D-Pad feel)
 
-  const bezelThick = 1.5;
-  const bezelMargin = 2.6;
+  const headerThick = 2.0; // Flush locking Header Bezel (Y = -2.0 .. 0.0, matching D-Pad)
+  const bezelMargin = headerFit === 'screws' ? 3.2 : 2.6;
   const bezelW = btnW + bezelMargin * 2;
   const bezelD = btnD + bezelMargin * 2;
   const bezelKind = ['star', 'heart', 'triangle', 'plus'].includes(kind) ? 'circle' : kind;
   const bezelCR = kind === 'box' ? (cornerR <= 0.15 ? 0.6 : cornerR + 1.2) : 2.0;
 
+  const radialClear = headerFit === 'press_fit' ? 0.08 : headerFit === 'screws' ? 0.25 : 0.30;
+  const recessW = bezelW + radialClear * 2;
+  const recessD = bezelD + radialClear * 2;
+  const recessCR = bezelCR + radialClear;
+  const outerW = recessW + 2.8; // 1.4 mm solid outer cup wall (matching D-Pad)
+  const outerD = recessD + 2.8;
+  const outerCR = recessCR + 1.4;
+
   const flangeT = 1.2;
-  const capBaseY = -(bezelThick + flangeT + 0.25);
-  const swTopY = capBaseY - 0.15;
-  const swBaseY = swTopY - swH;
-  const cradleFloorT = 1.6;
-  const cradleBotY = swBaseY - cradleFloorT;
-  const cutDepth = Math.max(tokens.hostThickness ?? 6, Math.abs(cradleBotY) + 1.0);
+  const flangeW = btnW + 2.2;
+  const flangeD = btnD + 2.2;
+  const innerCavW = Math.max(9.6, flangeW + 0.8);
+  const innerCavD = Math.max(9.6, flangeD + 0.8);
+  const innerCavCR = Math.max(0.4, bezelCR - 0.8);
 
-  // 1. Host Faceplate Cutouts (flush 1.5 mm bezel pocket + through-cavity for captive flange & 6×6 switch)
-  const pocketShape = makeFreeformShape(bezelKind, bezelW + 0.4, bezelD + 0.4, bezelCR);
-  const pocketCut = extrudeVertical(pocketShape, bezelThick + 1.8, -bezelThick, false);
-  parts.push({ geometry: pocketCut, isHostCutout: true, role: 'cutout' });
+  // Vertical stack modeled after Gamepad D-Pad: solid well floor + carved 6.55×6.55 switch pocket
+  const capBaseY = -(headerThick + 0.25 + flangeT); // -3.45 mm
+  const switchBodyH = 3.5; // Standard 6×6 tactile plastic housing height
+  const pocketFloorY = capBaseY - swH - 0.25; // Slight clearance so switch isn't pre-loaded
+  const wellFloorY = pocketFloorY + switchBodyH; // Switch body sits flush in solid well floor
+  const cradleBotY = pocketFloorY - 1.4; // 1.4 mm solid cradle floor under switch (matching D-Pad)
+  const cutDepth = Math.max(tokens.hostThickness ?? 6, Math.abs(wellFloorY)) + 3.0;
 
-  const innerCavW = Math.max(9.6, btnW + 2.8);
-  const innerCavD = Math.max(9.6, btnD + 2.8);
-  const innerCavShape = makeFreeformShape(bezelKind, innerCavW, innerCavD, Math.max(0.4, bezelCR - 0.8));
-  const throughCut = extrudeVertical(innerCavShape, cutDepth + 1.5, -cutDepth, false);
-  parts.push({ geometry: throughCut, isHostCutout: true, role: 'cutout' });
+  const screwScale = bezelKind === 'hexagon' ? Math.cos(Math.PI / 6) : bezelKind === 'octagon' ? Math.cos(Math.PI / 8) : 1.0;
+  const screwX = ((innerCavW / 2 + bezelW / 2) / 2) * screwScale;
 
-  // 2. Molded Internal 6×6 mm Tactile Switch Cradle fused cleanly to the host underside
-  const swGap = 6.2;
-  const cradleOuter = swGap + 3.0; // 9.2 mm
-  const swBodyH = 3.5;
-  const cradleGeos = [
-    // Floor plate under the 6×6 switch
-    makeBox(cradleOuter, cradleFloorT, cradleOuter, 0, cradleBotY, 0),
-    // 4 locating walls around the 6×6 switch body
-    makeBox(1.5, swBodyH, cradleOuter, -(swGap / 2 + 0.75), swBaseY, 0),
-    makeBox(1.5, swBodyH, cradleOuter, swGap / 2 + 0.75, swBaseY, 0),
-    makeBox(cradleOuter, swBodyH, 1.5, 0, swBaseY, -(swGap / 2 + 0.75)),
-    makeBox(cradleOuter, swBodyH, 1.5, 0, swBaseY, swGap / 2 + 0.75),
-  ];
-
-  // Bridge arms connecting the switch cradle floor outward & upward into the host underside
-  const bridgeH = Math.max(2.0, -bezelThick - cradleBotY);
-  const armX = innerCavW / 2 + 1.2;
-  const armZ = innerCavD / 2 + 1.2;
-  cradleGeos.push(
-    makeBox(armX * 2 + 2.0, cradleFloorT, 4.2, 0, cradleBotY, 0),
-    makeBox(2.2, bridgeH, 4.2, -armX, cradleBotY, 0),
-    makeBox(2.2, bridgeH, 4.2, armX, cradleBotY, 0),
-    makeBox(4.2, cradleFloorT, armZ * 2 + 2.0, 0, cradleBotY, 0),
-    makeBox(4.2, bridgeH, 2.2, 0, cradleBotY, -armZ),
-    makeBox(4.2, bridgeH, 2.2, 0, cradleBotY, armZ)
+  // 1. Host Top-Down Recessed Well + Molded 6.55×6.55 mm Tactile Switch Pocket (role: 'core', D-Pad architecture)
+  let wellOuterBody = extrudeVertical(
+    makeFreeformShape(bezelKind, outerW, outerD, outerCR),
+    Math.abs(cradleBotY),
+    cradleBotY,
+    false
   );
+  // Guarantee ≥1.5 mm wall around the 6.55×6.55 switch pocket even for compact/narrow/diamond buttons
+  const switchReinforceH = Math.max(1.0, Math.abs(cradleBotY) - headerThick);
+  wellOuterBody = csgUnion([
+    wellOuterBody,
+    makeBox(9.6, switchReinforceH, 9.6, 0, cradleBotY, 0),
+  ]);
 
-  const cradleCuts = [
-    // Wire-routing hole through center of cradle floor
-    makeBox(4.0, cradleFloorT + 1.2, 4.0, 0, cradleBotY - 0.6, 0),
+  const wellCuts = [
+    // Upper step for flush Header Bezel (Y = -headerThick .. +1.5)
+    extrudeVertical(
+      makeFreeformShape(bezelKind, recessW, recessD, recessCR),
+      headerThick + 1.5,
+      -headerThick,
+      false
+    ),
+    // Lower chamber for captive button flange (Y = wellFloorY .. -headerThick + 0.5)
+    extrudeVertical(
+      makeFreeformShape(bezelKind, innerCavW, innerCavD, innerCavCR),
+      (-headerThick + 0.5) - wellFloorY,
+      wellFloorY,
+      false
+    ),
+    // Top-entry 6.55×6.55 mm tactile switch pocket carved into solid well floor (matching D-Pad clearance)
+    makeBox(6.55, (-headerThick + 0.2) - pocketFloorY, 6.55, 0, pocketFloorY, 0),
+    // Bottom pin/wire exit cutouts through 1.4 mm floor (Outer Corners or Center Cross)
+    ...makeTactileFloorCuts(0, cradleBotY, 0, 1.4, cfg.variants?.switchSeat ?? 'center_cross'),
   ];
 
-  // Optional 2× M2 screw bosses on left/right sides for 'screws' header fit
-  const screwX = bezelW / 2 - 1.6;
+  // Optional 2× M2 pilot holes in the Host well rim (matching D-Pad 0.85 mm pilot radius)
   if (headerFit === 'screws') {
     for (const sx of [-screwX, screwX]) {
-      cradleGeos.push(makeCylinder(2.4, 2.4, 4.5, 16, sx, -bezelThick - 4.5, 0));
-      cradleCuts.push(makeCylinder(0.95, 0.95, 5.5, 14, sx, -bezelThick - 5.0, 0));
+      wellCuts.push(makeCylinder(0.85, 0.85, 5.5, 16, sx, -headerThick - 5.0, 0));
     }
   }
 
   parts.push({
-    geometry: csgSubtract(csgUnion(cradleGeos), cradleCuts),
+    geometry: csgSubtract(wellOuterBody, wellCuts),
     colorSlot: cfg.colorSlot,
     role: 'core',
   });
 
+  // 2. Host Faceplate Cutouts (flush bezel pocket + through-chamber + optional M2 pilot holes)
+  const pocketCut = extrudeVertical(
+    makeFreeformShape(bezelKind, recessW, recessD, recessCR),
+    headerThick + 1.5,
+    -headerThick,
+    false
+  );
+  parts.push({ geometry: pocketCut, isHostCutout: true, role: 'cutout' });
+
+  const throughCut = extrudeVertical(
+    makeFreeformShape(bezelKind, innerCavW, innerCavD, innerCavCR),
+    cutDepth + 1.5,
+    -cutDepth,
+    false
+  );
+  parts.push({ geometry: throughCut, isHostCutout: true, role: 'cutout' });
+
+  if (headerFit === 'screws') {
+    const pilotHoles = [-screwX, screwX].map((sx) =>
+      makeCylinder(0.85, 0.85, 6.0, 16, sx, -headerThick - 5.2, 0)
+    );
+    parts.push({
+      geometry: mergeNormalized(pilotHoles),
+      isHostCutout: true,
+      role: 'cutout',
+    });
+  }
+
   // Preview-only 6×6 mm tactile switch reference
   parts.push({
     geometry: mergeNormalized([
-      makeBox(6.0, swBodyH, 6.0, 0, swBaseY, 0),
-      makeCylinder(1.75, 1.75, Math.max(0.6, swH - swBodyH), 16, 0, swBaseY + swBodyH, 0),
+      makeBox(6.0, switchBodyH, 6.0, 0, pocketFloorY, 0),
+      makeCylinder(1.75, 1.75, Math.max(0.6, swH - switchBodyH), 16, 0, pocketFloorY + switchBodyH, 0),
     ]),
     colorSlot: 4,
     previewOnly: true,
     role: 'core',
   });
 
-  // 3. Flush Locking Header Bezel (sits Y = -1.5 .. 0, prints flat on Print Bed!)
+  // 3. Flush Locking Header Bezel (sits Y = -headerThick .. 0, prints flat on Print Bed!)
   const bezelOuterGeo = extrudeVertical(
     makeFreeformShape(bezelKind, bezelW, bezelD, bezelCR),
-    bezelThick,
-    -bezelThick,
+    headerThick,
+    -headerThick,
     false
   );
   const bezelHoleGeo = extrudeVertical(
     makeFreeformShape(kind, btnW + clr * 2, btnD + clr * 2, cornerR),
-    bezelThick + 1.6,
-    -bezelThick - 0.8,
+    headerThick + 1.6,
+    -headerThick - 0.8,
     false
   );
   const bezelCuts = [bezelHoleGeo];
   if (headerFit === 'screws') {
     for (const sx of [-screwX, screwX]) {
-      bezelCuts.push(makeCylinder(1.15, 1.15, bezelThick + 1.6, 16, sx, -bezelThick - 0.8, 0));
+      bezelCuts.push(makeCylinder(1.15, 1.15, headerThick + 1.6, 16, sx, -headerThick - 0.8, 0));
     }
   }
   parts.push({
@@ -1871,7 +1930,7 @@ export function buildFreeformButton(cfg, tokens = {}) {
 
   // 4. Printable Captive Freeform Button Cap (bottom retention flange + main freeform body + optional Icon/Emoji/Text!)
   const flangeGeo = extrudeVertical(
-    makeFreeformShape(bezelKind, btnW + 2.2, btnD + 2.2, Math.max(0.4, cornerR + 0.6)),
+    makeFreeformShape(bezelKind, flangeW, flangeD, Math.max(0.4, cornerR + 0.6)),
     flangeT,
     capBaseY,
     false

@@ -633,6 +633,22 @@
           ]
         },
         {
+          "id": "switchSeat",
+          "label": "Switch Seat",
+          "type": "select",
+          "default": "center_cross",
+          "options": [
+            {
+              "value": "center_cross",
+              "label": "Center Cross (Open Edge Pins)"
+            },
+            {
+              "value": "corner_pads",
+              "label": "Outer Corners"
+            }
+          ]
+        },
+        {
           "id": "armMarkings",
           "label": "Arm Markings",
           "type": "select",
@@ -867,6 +883,22 @@
           ]
         },
         {
+          "id": "switchSeat",
+          "label": "Switch Seat",
+          "type": "select",
+          "default": "center_cross",
+          "options": [
+            {
+              "value": "center_cross",
+              "label": "Center Cross (Open Edge Pins)"
+            },
+            {
+              "value": "corner_pads",
+              "label": "Outer Corners"
+            }
+          ]
+        },
+        {
           "id": "previewOnlyCap",
           "label": "Preview-Only Cap",
           "type": "checkbox",
@@ -979,6 +1011,16 @@
             { "value": "4.3", "label": "4.3 mm" },
             { "value": "5.0", "label": "5.0 mm" },
             { "value": "6.0", "label": "6.0 mm" }
+          ]
+        },
+        {
+          "id": "switchSeat",
+          "label": "Switch Seat",
+          "type": "select",
+          "default": "center_cross",
+          "options": [
+            { "value": "center_cross", "label": "Center Cross (Open Edge Pins)" },
+            { "value": "corner_pads", "label": "Outer Corners" }
           ]
         },
         {
