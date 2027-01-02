@@ -1209,6 +1209,10 @@
               "label": "2.8\" TFT Touch (ILI9341 / ARCELI · 320×240)"
             },
             {
+              "value": "kmrtm28028_spi",
+              "label": "2.8\" TFT SPI (KMRTM28028-SPI · 320×240)"
+            },
+            {
               "value": "ili9341_24",
               "label": "2.4\" TFT Touch (ILI9341 · 320×240)"
             },

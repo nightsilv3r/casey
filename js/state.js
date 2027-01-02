@@ -49,9 +49,11 @@ export const state = {
     bossInsetMm: 0,         // Extra radial inset (mm) for Circle & Sphere magnet/screw bosses
     sphereHeightPct: 50, // 30% (low dome) -> 50% (Half-Sphere) -> 75% (3/4) -> 100% (Full Sphere)
     sphereLipOn: 'bottom', // 'bottom' | 'top' (alignment lip on Bottom Part vs Upper Dome in Box Mode)
-    gamepadStyle: 'snes', // 'snes' | 'nes' | 'psx' | 'n64'
+    gamepadStyle: 'snes', // 'snes' | 'nes' | 'psx' | 'n64' | 'gameboy'
     gamepadBottom: 'flat', // 'flat' | 'ergonomic'
     gamepadScale: 100, // Percentage scale of original controller dimensions (100 = 1:1 original)
+    gamepadScaleX: 100, // Independent X (width) scale % for Game Boy
+    gamepadScaleY: 100, // Independent Y (length) scale % for Game Boy
     gridfinityBase: false, // Attach official 42 mm Gridfinity stepped-chamfer base to Host underside
     gridfinityHoles: 'magnets', // 'magnets' | 'magnets_m3' | 'none'
     gridfinityPartial: true, // Include clipped partial cells along edges (e.g. 8 mm remainder of 50 mm)

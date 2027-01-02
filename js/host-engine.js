@@ -120,6 +120,7 @@ export const GAMEPAD_PRESETS = {
   nes: { name: 'NES', width: 123, depth: 53, defaultDepth: 18 },
   psx: { name: 'PSX', width: 155, depth: 95, defaultDepth: 22 },
   n64: { name: 'N64', width: 160, depth: 150, defaultDepth: 22 },
+  gameboy: { name: 'Game Boy', width: 90, depth: 148, defaultDepth: 24 },
 };
 
 /**
@@ -176,16 +177,52 @@ function makeSnesShape(scale, inset) {
   return shape;
 }
 
+function getGamepadScales(host) {
+  const base = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+  if ((host.gamepadStyle || 'snes') === 'gameboy') {
+    const sx = THREE.MathUtils.clamp(host.gamepadScaleX ?? host.gamepadScale ?? 100, 50, 160) / 100;
+    const sy = THREE.MathUtils.clamp(host.gamepadScaleY ?? host.gamepadScale ?? 100, 50, 160) / 100;
+    return { sx, sy };
+  }
+  return { sx: base, sy: base };
+}
+
+/**
+ * Exact 2D Original Game Boy (DMG-01, 90 × 148 mm) THREE.Shape with iconic sweeping
+ * bottom-right corner radius (~22 mm) and crisp rounded corners on the other 3 sides.
+ * Supports independent X (width) and Y (length) scaling!
+ */
+function makeGameboyShape(scaleX, scaleY, inset) {
+  const hw = Math.max(6, (90 * scaleX) / 2 - inset);
+  const hd = Math.max(8, (148 * scaleY) / 2 - inset);
+  const rScale = Math.min(scaleX, scaleY);
+  const r = Math.max(0.6, Math.min(5.0 * rScale - inset, hw - 1, hd - 1));
+  const rBR = Math.max(r, Math.min(22.0 * rScale - inset, hw - 1, hd - 1));
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + r, -hd);
+  shape.lineTo(hw - rBR, -hd);
+  shape.absarc(hw - rBR, -hd + rBR, rBR, -Math.PI / 2, 0, false);
+  shape.lineTo(hw, hd - r);
+  shape.absarc(hw - r, hd - r, r, 0, Math.PI / 2, false);
+  shape.lineTo(-hw + r, hd);
+  shape.absarc(-hw + r, hd - r, r, Math.PI / 2, Math.PI, false);
+  shape.lineTo(-hw, -hd + r);
+  shape.absarc(-hw + r, -hd + r, r, Math.PI, (3 * Math.PI) / 2, false);
+  shape.closePath();
+  return shape;
+}
+
 /**
  * Build a watertight solid vertical prism matching the exact original retro controller silhouette
- * ('snes' | 'nes' | 'psx' | 'n64') shrunk inward uniformly by `inset` mm.
+ * ('snes' | 'nes' | 'psx' | 'n64' | 'gameboy') shrunk inward uniformly by `inset` mm.
  * Top sits at yMin + height; bottom sits at yMin. Cached for instant 60 FPS slider responsiveness!
  */
-function buildGamepadSolid(style, scale, inset, height, yMin) {
+function buildGamepadSolid(style, scale, inset, height, yMin, scaleY = scale) {
   const s = Math.max(0.4, scale);
+  const sy = Math.max(0.4, scaleY ?? scale);
   const ins = Math.max(0, inset);
   const h = Math.max(0.4, height);
-  const key = `solid|${style}|${s.toFixed(3)}|${ins.toFixed(2)}|${h.toFixed(2)}`;
+  const key = `solid|${style}|${s.toFixed(3)}|${sy.toFixed(3)}|${ins.toFixed(2)}|${h.toFixed(2)}`;
 
   const baseGeo = getCachedGamepadGeo(key, () => {
     if (style === 'nes') {
@@ -197,6 +234,10 @@ function buildGamepadSolid(style, scale, inset, height, yMin) {
 
     if (style === 'snes') {
       return extrudeVertical(makeSnesShape(s, ins), h, 0, false);
+    }
+
+    if (style === 'gameboy') {
+      return extrudeVertical(makeGameboyShape(s, sy, ins), h, 0, false);
     }
 
     if (style === 'psx') {
@@ -280,14 +321,15 @@ function getGamepadErgonomicBevelH(height) {
  * Optional `extraInset` + `bevelHOverride` let hollow inner cavities mirror the exact outer bevel
  * so walls and bottom floor stay solidly connected at full wall thickness everywhere.
  */
-function buildGamepadErgonomicSolid(style, scale, height, yMin, extraInset = 0, bevelHOverride = null) {
+function buildGamepadErgonomicSolid(style, scale, height, yMin, extraInset = 0, bevelHOverride = null, scaleY = scale) {
   const s = Math.max(0.4, scale);
+  const sy = Math.max(0.4, scaleY ?? scale);
   const h = Math.max(1.0, height);
   const extra = Math.max(0, extraInset);
   const bevelH = bevelHOverride != null
     ? Math.min(bevelHOverride, Math.max(0.5, h - 0.5))
     : getGamepadErgonomicBevelH(h);
-  const key = `ergo|${style}|${s.toFixed(3)}|${h.toFixed(2)}|${extra.toFixed(2)}|${bevelH.toFixed(2)}`;
+  const key = `ergo|${style}|${s.toFixed(3)}|${sy.toFixed(3)}|${h.toFixed(2)}|${extra.toFixed(2)}|${bevelH.toFixed(2)}`;
 
   const baseGeo = getCachedGamepadGeo(key, () => {
     const steps = [
@@ -300,10 +342,10 @@ function buildGamepadErgonomicSolid(style, scale, height, yMin, extraInset = 0, 
     for (let i = 0; i < steps.length - 1; i++) {
       const y0 = steps[i].fracY * bevelH;
       const y1 = steps[i + 1].fracY * bevelH;
-      slices.push(buildGamepadSolid(style, s, steps[i].ins + extra, y1 - y0 + 0.15, y0));
+      slices.push(buildGamepadSolid(style, s, steps[i].ins + extra, y1 - y0 + 0.15, y0, sy));
     }
     const upperH = Math.max(0.5, h - bevelH);
-    slices.push(buildGamepadSolid(style, s, extra, upperH + 0.15, bevelH - 0.15));
+    slices.push(buildGamepadSolid(style, s, extra, upperH + 0.15, bevelH - 0.15, sy));
     return csgUnionGeos(slices);
   });
 
@@ -314,8 +356,9 @@ function buildGamepadErgonomicSolid(style, scale, height, yMin, extraInset = 0, 
 /**
  * Fast 2D point-in-gamepad test (in XZ plane) for crisp contour-clipped grid overlays.
  */
-function isInsideGamepad2D(x, z, style, scale, inset = 0) {
+function isInsideGamepad2D(x, z, style, scale, inset = 0, scaleY = scale) {
   const s = Math.max(0.4, scale);
+  const sy = Math.max(0.4, scaleY ?? scale);
   const ins = Math.max(0, inset);
   const inCircle = (cx, cz, r) => Math.hypot(x - cx, z - cz) <= Math.max(0.5, r);
   const inCapsule = (x0, z0, r0, x1, z1, r1) => {
@@ -339,6 +382,19 @@ function isInsideGamepad2D(x, z, style, scale, inset = 0) {
     const r = 31 * s - ins;
     const bh = 26 * s - ins;
     return inCircle(-cx, 0, r) || inCircle(cx, 0, r) || (Math.abs(x) <= cx && Math.abs(z) <= bh);
+  }
+  if (style === 'gameboy') {
+    const hw = Math.max(6, (90 * s) / 2 - ins);
+    const hd = Math.max(8, (148 * sy) / 2 - ins);
+    if (Math.abs(x) > hw || Math.abs(z) > hd) return false;
+    const rScale = Math.min(s, sy);
+    const r = Math.max(0.6, Math.min(5.0 * rScale - ins, hw - 1, hd - 1));
+    const rBR = Math.max(r, Math.min(22.0 * rScale - ins, hw - 1, hd - 1));
+    if (x > hw - rBR && z > hd - rBR) return Math.hypot(x - (hw - rBR), z - (hd - rBR)) <= rBR;
+    if (x > hw - r && z < -hd + r) return Math.hypot(x - (hw - r), z - (-hd + r)) <= r;
+    if (x < -hw + r && z < -hd + r) return Math.hypot(x - (-hw + r), z - (-hd + r)) <= r;
+    if (x < -hw + r && z > hd - r) return Math.hypot(x - (-hw + r), z - (hd - r)) <= r;
+    return true;
   }
   if (style === 'psx') {
     const lobeR = 28 * s - ins;
@@ -370,9 +426,9 @@ function isInsideGamepad2D(x, z, style, scale, inset = 0) {
 export function getHostDimensions(host, tokens) {
   if (host.shape === 'gamepad') {
     const preset = GAMEPAD_PRESETS[host.gamepadStyle || 'snes'] || GAMEPAD_PRESETS.snes;
-    const scale = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
-    const width = preset.width * scale;
-    const depth = preset.depth * scale;
+    const { sx, sy } = getGamepadScales(host);
+    const width = preset.width * sx;
+    const depth = preset.depth * sy;
     const radius = Math.max(width, depth) / 2;
     const cubeHeight = host.depth ?? preset.defaultDepth;
     return { width, depth, radius, cubeHeight };
@@ -453,7 +509,7 @@ function getScalingConnectorPositions(host, tokens, bossOuterR) {
 
   if (host.shape === 'gamepad') {
     const style = host.gamepadStyle || 'snes';
-    const s = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+    const { sx: s, sy } = getGamepadScales(host);
     const clampedWall = Math.min(wall, 6.0);
     const pad = clampedWall + clearance + bossOuterR;
     let pts;
@@ -475,6 +531,23 @@ function getScalingConnectorPositions(host, tokens, bossOuterR) {
         [bx, -bz],
         [-bx, bz],
         [bx, bz],
+      ];
+    } else if (style === 'gameboy') {
+      // Original DMG-01: 3 tight corners + bottom-right boss tucked cleanly inside the sweeping 22 mm curve!
+      const hw = (90 * s) / 2;
+      const hd = (148 * sy) / 2;
+      const bx = Math.max(6, hw - pad);
+      const bz = Math.max(8, hd - pad);
+      const rBR = 22.0 * Math.min(s, sy);
+      const innerR = Math.max(2, rBR - clampedWall - clearance);
+      const dDiag = Math.max(0, innerR - bossOuterR) * Math.SQRT1_2;
+      const brX = Math.min(bx, hw - rBR + dDiag);
+      const brZ = Math.min(bz, hd - rBR + dDiag);
+      pts = [
+        [-bx, -bz],
+        [bx, -bz],
+        [-bx, bz],
+        [brX, brZ],
       ];
     } else if (style === 'psx') {
       // Top center bridge (clear of L1/R1 shoulders & D-Pad/ABXY) + bottom palm grip tips!
@@ -790,8 +863,8 @@ function buildHostGridfinityFoot(host, tokens, bottomY) {
     let clipGeo;
     if (host.shape === 'gamepad') {
       const style = host.gamepadStyle || 'snes';
-      const scale = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
-      clipGeo = buildGamepadSolid(style, scale, 0, clipH, clipY);
+      const { sx, sy } = getGamepadScales(host);
+      clipGeo = buildGamepadSolid(style, sx, 0, clipH, clipY, sy);
     } else if (isCircle) {
       clipGeo = makeCylinder(surfW / 2, surfW / 2, clipH, 64, 0, clipY, 0);
     } else {
@@ -1089,7 +1162,7 @@ export function buildHostGeometry(host, tokens) {
 
   if (host.shape === 'gamepad') {
     const style = host.gamepadStyle || 'snes';
-    const scale = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+    const { sx: scale, sy: scaleY } = getGamepadScales(host);
     const isErgo = (host.gamepadBottom || 'flat') === 'ergonomic';
     const boxDepth = Math.max(thick + 6, host.depth);
     const clampedWall = Math.min(wall, 6.0);
@@ -1097,17 +1170,17 @@ export function buildHostGeometry(host, tokens) {
     if (!host.boxMode) {
       const solidH = Math.max(thick, isErgo ? boxDepth : thick);
       const base = isErgo
-        ? buildGamepadErgonomicSolid(style, scale, solidH, -solidH)
-        : buildGamepadSolid(style, scale, 0, solidH, -solidH);
+        ? buildGamepadErgonomicSolid(style, scale, solidH, -solidH, 0, null, scaleY)
+        : buildGamepadSolid(style, scale, 0, solidH, -solidH, scaleY);
       const gf = buildHostGridfinityFoot(host, tokens, -solidH);
       return gf ? csgUnionGeos([base, gf]) : base;
     }
 
     if (wallsOnBottom) {
       // Flat Top Faceplate Lid + downward contoured alignment lip + corner bosses
-      const geos = [buildGamepadSolid(style, scale, 0, thick, -thick)];
-      const lipOuter = buildGamepadSolid(style, scale, clampedWall + clearance, 2.6, -thick - 2.4);
-      const lipInner = buildGamepadSolid(style, scale, clampedWall + clearance + 1.8, 3.4, -thick - 2.8);
+      const geos = [buildGamepadSolid(style, scale, 0, thick, -thick, scaleY)];
+      const lipOuter = buildGamepadSolid(style, scale, clampedWall + clearance, 2.6, -thick - 2.4, scaleY);
+      const lipInner = buildGamepadSolid(style, scale, clampedWall + clearance + 1.8, 3.4, -thick - 2.8, scaleY);
       geos.push(subtractHostCavities(lipOuter, [lipInner]));
 
       const cavities = [];
@@ -1125,8 +1198,8 @@ export function buildHostGeometry(host, tokens) {
     }
 
     // Hollow Gamepad Top Shell = outer gamepad prism MINUS inner inset cavity
-    const outerBlock = buildGamepadSolid(style, scale, 0, boxDepth, -boxDepth);
-    const innerCavity = buildGamepadSolid(style, scale, clampedWall, boxDepth - thick + 1.0, -boxDepth - 1.0);
+    const outerBlock = buildGamepadSolid(style, scale, 0, boxDepth, -boxDepth, scaleY);
+    const innerCavity = buildGamepadSolid(style, scale, clampedWall, boxDepth - thick + 1.0, -boxDepth - 1.0, scaleY);
     const shell = subtractHostCavities(outerBlock, [innerCavity]);
 
     const geos = [shell];
@@ -1487,7 +1560,7 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
     }
   } else if (host.shape === 'gamepad') {
     const style = host.gamepadStyle || 'snes';
-    const scale = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+    const { sx: scale, sy: scaleY } = getGamepadScales(host);
     const isErgo = (host.gamepadBottom || 'flat') === 'ergonomic';
     const clampedWall = Math.min(wall, 6.0);
 
@@ -1495,14 +1568,14 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
       const tubH = Math.max(plateThick + 6, host.depth - thick);
       const outerBevelH = isErgo ? getGamepadErgonomicBevelH(tubH) : 0;
       const outerTub = isErgo
-        ? buildGamepadErgonomicSolid(style, scale, tubH, 0, 0, outerBevelH)
-        : buildGamepadSolid(style, scale, 0, tubH, 0);
+        ? buildGamepadErgonomicSolid(style, scale, tubH, 0, 0, outerBevelH, scaleY)
+        : buildGamepadSolid(style, scale, 0, tubH, 0, scaleY);
       const floorT = plateThick;
       // Mirror the ergonomic bevel inward by `clampedWall` so the cavity never pinches
       // or severs the lower bevel steps from the outer walls during 3D slicing.
       const innerCav = isErgo
-        ? buildGamepadErgonomicSolid(style, scale, tubH - floorT + 1.0, floorT, clampedWall, outerBevelH)
-        : buildGamepadSolid(style, scale, clampedWall, tubH - floorT + 1.0, floorT);
+        ? buildGamepadErgonomicSolid(style, scale, tubH - floorT + 1.0, floorT, clampedWall, outerBevelH, scaleY)
+        : buildGamepadSolid(style, scale, clampedWall, tubH - floorT + 1.0, floorT, scaleY);
       geos.push(subtractHostCavities(outerTub, [innerCav]));
 
       if (connType !== 'lip') {
@@ -1531,13 +1604,13 @@ export function buildBottomPlateGeometry(host, tokens, instances) {
     } else {
       const baseH = isErgo ? 5.2 : plateThick;
       const baseGeo = isErgo
-        ? buildGamepadErgonomicSolid(style, scale, baseH, 0)
-        : buildGamepadSolid(style, scale, 0, baseH, 0);
+        ? buildGamepadErgonomicSolid(style, scale, baseH, 0, 0, null, scaleY)
+        : buildGamepadSolid(style, scale, 0, baseH, 0, scaleY);
       geos.push(baseGeo);
 
       // Matching contoured upward alignment lip
-      const lipOuter = buildGamepadSolid(style, scale, clampedWall + clearance, 2.6, baseH - 0.2);
-      const lipInner = buildGamepadSolid(style, scale, clampedWall + clearance + 1.8, 3.4, baseH - 0.6);
+      const lipOuter = buildGamepadSolid(style, scale, clampedWall + clearance, 2.6, baseH - 0.2, scaleY);
+      const lipInner = buildGamepadSolid(style, scale, clampedWall + clearance + 1.8, 3.4, baseH - 0.6, scaleY);
       geos.push(subtractHostCavities(lipOuter, [lipInner]));
 
       if (connType !== 'lip') {
@@ -1780,12 +1853,12 @@ export function snapToHostSurface(
     }
   } else if (host.shape === 'gamepad') {
     const style = host.gamepadStyle || 'snes';
-    const s = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+    const { sx: s } = getGamepadScales(host);
     const thick = Math.max(1.5, host.thickness);
     const boxDepth = Math.max(thick + 6, host.depth);
     const isErgo = (host.gamepadBottom || 'flat') === 'ergonomic';
     const wallsOnBottom = host.boxMode && (host.wallsOn || 'bottom') === 'bottom';
-    const floorH = wallsOnBottom ? (isErgo ? 3.2 : 2.4) : isErgo ? 5.2 : 2.4;
+    const floorH = wallsOnBottom ? 2.4 : isErgo ? 5.2 : 2.4;
 
     if (Math.abs(n.y) > 0.5) {
       p.x = Math.round((p.x - ox) / step) * step + ox;
@@ -2278,7 +2351,7 @@ export function createHostGridHelper(host, tokens, options = {}) {
     }
   } else if (host.shape === 'gamepad') {
     const style = host.gamepadStyle || 'snes';
-    const scale = THREE.MathUtils.clamp(host.gamepadScale ?? 100, 50, 150) / 100;
+    const { sx: scale, sy: scaleY } = getGamepadScales(host);
     const halfW = width / 2;
     const halfD = depth / 2;
     const halfCellsX = Math.ceil(halfW / u) + 1;
@@ -2314,7 +2387,7 @@ export function createHostGridHelper(host, tokens, options = {}) {
         const target = i % subDivs === 0 ? majorPts : minorPts;
         let runStart = null;
         for (let z = -halfD - sampleStep; z <= halfD + sampleStep; z += sampleStep) {
-          const inside = isInsideGamepad2D(x, z, style, scale, ins);
+          const inside = isInsideGamepad2D(x, z, style, scale, ins, scaleY);
           if (inside && runStart === null) {
             runStart = z;
           } else if (!inside && runStart !== null) {
@@ -2333,7 +2406,7 @@ export function createHostGridHelper(host, tokens, options = {}) {
         const target = j % subDivs === 0 ? majorPts : minorPts;
         let runStart = null;
         for (let x = -halfW - sampleStep; x <= halfW + sampleStep; x += sampleStep) {
-          const inside = isInsideGamepad2D(x, z, style, scale, ins);
+          const inside = isInsideGamepad2D(x, z, style, scale, ins, scaleY);
           if (inside && runStart === null) {
             runStart = x;
           } else if (!inside && runStart !== null) {
@@ -2373,7 +2446,7 @@ export function createHostGridHelper(host, tokens, options = {}) {
           const pz = z0 + iz * cell;
           for (let ix = 0; ix <= nx; ix++) {
             const px = x0 + ix * cell;
-            grid[iz * (nx + 1) + ix] = isInsideGamepad2D(px, pz, style, scale, ins) ? 1 : 0;
+            grid[iz * (nx + 1) + ix] = isInsideGamepad2D(px, pz, style, scale, ins, scaleY) ? 1 : 0;
           }
         }
         const segs = [];

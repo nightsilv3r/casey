@@ -190,11 +190,12 @@ function generatePartsReferenceMarkdown(zipFilename, items, stateInstances) {
     uno_r3: { name: 'Arduino / ELEGOO Uno R3', spec: '53×69 mm PCB, USB-B', screw: 'M3' },
   };
   const tftNames = {
-    ili9341_28: { name: '2.8" ILI9341 TFT Touch Display (MSP2807)', spec: '50×86 mm PCB, SPI', screw: 'M3' },
-    ili9341_24: { name: '2.4" ILI9341 TFT Display', spec: '42.7×77 mm PCB, SPI', screw: 'M3' },
-    st7735_18: { name: '1.8" ST7735 TFT Display', spec: '35×56 mm PCB, SPI', screw: 'M3' },
-    gc9a01_128: { name: '1.28" Round IPS Display (GC9A01)', spec: 'Ø36 mm round module, SPI', screw: 'M2' },
-    lcd_1602: { name: '16×2 Character LCD (HD44780)', spec: '80×36 mm PCB, I2C / Parallel', screw: 'M3' },
+    ili9341_28: { name: '2.8" ILI9341 TFT Touch Display (MSP2807)', spec: '50×86 mm PCB, 76.08×44 mm M3 pitch, SPI', screw: 'M3' },
+    kmrtm28028_spi: { name: '2.8" TFT SPI Display (KMRTM28028-SPI)', spec: '50×86 mm PCB, 76.08×44 mm M3 pitch, SPI', screw: 'M3' },
+    ili9341_24: { name: '2.4" ILI9341 TFT Display (MSP2402)', spec: '42.7×77.2 mm PCB, SPI', screw: null },
+    st7735_18: { name: '1.8" ST7735 TFT Display (MSP1803)', spec: '34.5×58 mm PCB, 52×28.5 mm M3 pitch, SPI', screw: 'M3' },
+    gc9a01_128: { name: '1.28" Round IPS Display (GC9A01)', spec: 'Ø35.4 mm glass, 38×45.8 mm breakout PCB, SPI', screw: null },
+    lcd_1602: { name: '16×2 Character LCD (1602A / HD44780)', spec: '80×36 mm PCB, 75×31 mm M2.5 pitch', screw: 'M2.5' },
   };
   const btnNames = {
     tac_6x6: ['6×6 mm Tactile Push Button', 'PCB-mount 4-pin tactile switch'],
@@ -333,7 +334,11 @@ function generatePartsReferenceMarkdown(zipFilename, items, stateInstances) {
       : h.shape === 'square'
       ? `${h.cols}×${h.rows}U`
       : h.shape === 'gamepad'
-      ? `${h.gamepadScale ?? 100}% · ${(h.gamepadBottom || 'flat') === 'ergonomic' ? 'Ergonomic' : 'Flat'} Bottom`
+      ? `${
+          (h.gamepadStyle || 'snes') === 'gameboy'
+            ? `${h.gamepadScaleX ?? h.gamepadScale ?? 100}%×${h.gamepadScaleY ?? h.gamepadScale ?? 100}%`
+            : `${h.gamepadScale ?? 100}%`
+        } · ${(h.gamepadBottom || 'flat') === 'ergonomic' ? 'Ergonomic' : 'Flat'} Bottom`
       : `Ø${h.diameterU ?? 5}U`;
 
   const lines = [

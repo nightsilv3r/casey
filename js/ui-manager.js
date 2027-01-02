@@ -1448,6 +1448,7 @@ export class UIManager {
         { value: 'nes', label: 'NES (123×53 mm)', depth: 18 },
         { value: 'psx', label: 'PSX (155×95 mm)', depth: 22 },
         { value: 'n64', label: 'N64 (160×150 mm)', depth: 22 },
+        { value: 'gameboy', label: 'Game Boy (90×148 mm)', depth: 24 },
       ];
       for (const opt of gpOpts) {
         const o = document.createElement('option');
@@ -1845,7 +1846,12 @@ export class UIManager {
         addNumber('Height (U)', h.heightU ?? 3, { min: 1, max: 24, step: 1 }, (v) => (h.heightU = v));
       }
     } else if (h.shape === 'gamepad') {
-      addNumber('Scale (%)', h.gamepadScale ?? 100, { min: 60, max: 130, step: 5 }, (v) => (h.gamepadScale = v));
+      if ((h.gamepadStyle || 'snes') === 'gameboy') {
+        addNumber('Scale X (%)', h.gamepadScaleX ?? h.gamepadScale ?? 100, { min: 50, max: 160, step: 2 }, (v) => (h.gamepadScaleX = v));
+        addNumber('Scale Y (%)', h.gamepadScaleY ?? h.gamepadScale ?? 100, { min: 50, max: 160, step: 2 }, (v) => (h.gamepadScaleY = v));
+      } else {
+        addNumber('Scale (%)', h.gamepadScale ?? 100, { min: 60, max: 130, step: 5 }, (v) => (h.gamepadScale = v));
+      }
     } else {
       addNumber('Diameter (U)', h.diameterU ?? 5, { min: 1, max: 24, step: 1 }, (v) => (h.diameterU = v));
     }

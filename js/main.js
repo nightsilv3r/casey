@@ -1305,7 +1305,7 @@ function generateRandomPad(ui, silent = false) {
       : randInt(2, 4);
   const heightU = randInt(2, 4);
   const diameterU = randInt(4, 6);
-  const gpStyle = pick(['snes', 'nes', 'psx']);
+  const gpStyle = pick(['snes', 'nes', 'psx', 'gameboy']);
   const gpBottom = pick(['flat', 'ergonomic']);
   const sphereCut = shape === 'sphere' ? pick(['saucer', 'half', 'half', 'orb', 'full']) : 'half';
   const spherePct =
@@ -1330,7 +1330,9 @@ function generateRandomPad(ui, silent = false) {
   state.host.boxMode = true;
   state.host.depth =
     shape === 'gamepad'
-      ? gpStyle === 'psx' || gpStyle === 'n64'
+      ? gpStyle === 'gameboy'
+        ? 24
+        : gpStyle === 'psx' || gpStyle === 'n64'
         ? 22
         : 18
       : sqProfile === 'chunky'
@@ -1895,7 +1897,7 @@ function generateRandomPad(ui, silent = false) {
       instances.push(makeBatteryBay([0, 2.4, Math.min(18, radius * 0.28)], 30, 20, tubH - 4.5, 'back'));
     }
   } else if (shape === 'gamepad') {
-    const styleNames = { snes: 'SNES', nes: 'NES', psx: 'PSX', n64: 'N64' };
+    const styleNames = { snes: 'SNES', nes: 'NES', psx: 'PSX', n64: 'N64', gameboy: 'Game Boy' };
     designLabel = `${styleNames[gpStyle] || 'SNES'} ${gpBottom === 'ergonomic' ? 'Ergonomic' : 'Retro'} Gamepad`;
     const floorY = 2.4;
     const tubH = Math.max(8.4, state.host.depth - state.host.thickness);
@@ -2219,6 +2221,105 @@ function generateRandomPad(ui, silent = false) {
       });
       if (Math.random() < 0.75) {
         instances.push(makeBatteryBay([0, floorY, -2], 36, 18, tubH - floorY - 3.5, 'back'));
+      }
+    } else if (gpStyle === 'gameboy') {
+      // Original Game Boy DMG-01: Top screen, bottom-left D-Pad, diagonal A/B buttons, tilted Start/Select pills!
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'tft_display',
+        target: 'host',
+        position: [0, 0, -34],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          variants: { model: 'st7735_18', showScreen: true },
+          params: { borderWidth: 2.0, bezelHeight: 0 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'gamepad_dpad',
+        target: 'host',
+        position: [-23, 0, 22],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 4,
+          variants: { dpadStyle: 'cross', headerFit: 'press_fit', switchHeight: '5.0', armMarkings: 'arrows' },
+          params: { dpadSize: 22, armWidth: 7.5, capHeight: 3.5 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'freeform_button',
+        target: 'host',
+        position: [15, 0, 26],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: { btnShape: 'circle', capIconKind: 'text', capIconValue: 'B', capIconStyle: 'etch' },
+          params: { btnWidth: 11, btnDepth: 11, capHeight: 3.5 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'freeform_button',
+        target: 'host',
+        position: [30, 0, 16],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          colorSlot: 1,
+          capColorSlot: 3,
+          variants: { btnShape: 'circle', capIconKind: 'text', capIconValue: 'A', capIconStyle: 'etch' },
+          params: { btnWidth: 11, btnDepth: 11, capHeight: 3.5 },
+        }),
+      });
+      for (const sx of [-9, 9]) {
+        instances.push({
+          id: genInstanceId(),
+          componentId: 'freeform_button',
+          target: 'host',
+          position: [sx, 0, 52],
+          normal: [0, 1, 0],
+          config: baseCfg({
+            colorSlot: 1,
+            capColorSlot: 4,
+            rotation: -25,
+            variants: { btnShape: 'pill' },
+            params: { btnWidth: 11, btnDepth: 4.5, capHeight: 2.5 },
+          }),
+        });
+      }
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'usb_port',
+        target: 'bottom',
+        position: [0, wallMidY, -74],
+        normal: [0, 0, -1],
+        config: baseCfg({
+          colorSlot: 3,
+          skirtDepth: 2.4,
+          variants: { standard: 'usb_c', cableBootClearance: true },
+          params: { borderWidth: 1.8, bezelHeight: 0, cutDepth: 12 },
+        }),
+      });
+      instances.push({
+        id: genInstanceId(),
+        componentId: 'mcu_mount',
+        target: 'bottom',
+        position: [0, floorY, -56],
+        normal: [0, 1, 0],
+        config: baseCfg({
+          rotation: 180,
+          colorSlot: 4,
+          skirtDepth: 1.5,
+          variants: { board: pick(['xiao', 'pro_micro']), alignWithWall: true, autoUsbCutout: false },
+          params: { standoffHeight: 2.5 },
+        }),
+      });
+      if (Math.random() < 0.8) {
+        instances.push(makeBatteryBay([0, floorY, 16], 38, 30, tubH - floorY - 3.5, 'back'));
       }
     } else {
       // N64 Trident Controller!

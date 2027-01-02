@@ -65,10 +65,39 @@ export function createExploreDeviceSpec(family) {
   const pitch = state.tokens.unitMm + state.tokens.gapMm;
 
   if (family === 'gamepad') {
-    const gpStyle = pick(['snes', 'snes', 'nes', 'psx']);
+    const gpStyle = pick(['snes', 'nes', 'psx', 'gameboy', 'gameboy']);
     const gpBottom = pick(['flat', 'ergonomic']);
     const dpadStyle = pick(['cross', 'disc']);
     const ffShape = pick(['circle', 'pill', 'diamond', 'star', 'hexagon']);
+
+    if (gpStyle === 'gameboy') {
+      return {
+        name: 'Game Boy DMG',
+        host: { shape: 'gamepad', gamepadStyle: 'gameboy', gamepadBottom: gpBottom, depth: 24 },
+        instances: [
+          {
+            componentId: 'tft_display', target: 'host', position: [0, 0, -34], normal: [0, 1, 0],
+            config: baseCfg({ colorSlot: 1, variants: { model: 'st7735_18', showScreen: true }, params: { borderWidth: 2.0, bezelHeight: 0 } }),
+          },
+          {
+            componentId: 'gamepad_dpad', target: 'host', position: [-23, 0, 22], normal: [0, 1, 0],
+            config: baseCfg({ colorSlot: 1, capColorSlot: 4, variants: { dpadStyle: 'cross', armMarkings: 'arrows' }, params: { dpadSize: 22, armWidth: 7.5, capHeight: 3.5 } }),
+          },
+          {
+            componentId: 'freeform_button', target: 'host', position: [15, 0, 26], normal: [0, 1, 0],
+            config: baseCfg({ colorSlot: 1, capColorSlot: 3, variants: { btnShape: 'circle', capIconKind: 'text', capIconValue: 'B', capIconStyle: 'etch' }, params: { btnWidth: 11, btnDepth: 11, capHeight: 3.5 } }),
+          },
+          {
+            componentId: 'freeform_button', target: 'host', position: [30, 0, 16], normal: [0, 1, 0],
+            config: baseCfg({ colorSlot: 1, capColorSlot: 3, variants: { btnShape: 'circle', capIconKind: 'text', capIconValue: 'A', capIconStyle: 'etch' }, params: { btnWidth: 11, btnDepth: 11, capHeight: 3.5 } }),
+          },
+          ...[-9, 9].map((sx) => ({
+            componentId: 'freeform_button', target: 'host', position: [sx, 0, 52], normal: [0, 1, 0],
+            config: baseCfg({ colorSlot: 1, capColorSlot: 4, rotation: -25, variants: { btnShape: 'pill' }, params: { btnWidth: 11, btnDepth: 4.5, capHeight: 2.5 } }),
+          })),
+        ],
+      };
+    }
 
     if (gpStyle === 'snes') {
       return {
@@ -618,10 +647,10 @@ export function generateExploreProjects(rows = 4, cols = 4) {
           addMcuTray([0, 2.4, 0], pick(['xiao', 'esp32_c3_mini']), false);
         } else if (mergedHost.shape === 'gamepad') {
           const gp = mergedHost.gamepadStyle || 'snes';
-          const gpUsbZ = { snes: -26, nes: -26.5, psx: -37, n64: -74 }[gp] ?? -26;
-          const gpMcuZ = { snes: -12, nes: -13, psx: -23, n64: -56 }[gp] ?? -12;
+          const gpUsbZ = { snes: -26, nes: -26.5, psx: -37, n64: -74, gameboy: -74 }[gp] ?? -26;
+          const gpMcuZ = { snes: -12, nes: -13, psx: -23, n64: -56, gameboy: -56 }[gp] ?? -12;
           addUsbPort(gpUsbZ, 'usb_c');
-          addMcuTray([0, 2.4, gpMcuZ], 'xiao', true);
+          addMcuTray([0, 2.4, gpMcuZ], gp === 'gameboy' ? pick(['xiao', 'pro_micro']) : 'xiao', true);
           if (Math.random() < 0.65) {
             if (gp === 'snes' || gp === 'nes') {
               batPos = [0, 2.4, gp === 'snes' ? 10 : 9];
@@ -631,6 +660,10 @@ export function generateExploreProjects(rows = 4, cols = 4) {
               batPos = [0, 2.4, -2];
               batW = 36;
               batL = 18;
+            } else if (gp === 'gameboy') {
+              batPos = [0, 2.4, 16];
+              batW = 38;
+              batL = 30;
             } else {
               batPos = [0, 2.4, 10];
               batW = 22;
